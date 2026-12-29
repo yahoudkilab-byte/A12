@@ -1344,11 +1344,15 @@ jobs:
               if (mode != "ALL" && durationMinutes !in 1..43200) return false
               val now = System.currentTimeMillis()
               return tx { s ->
-                  if (mode == "ALL") return@tx s.copy(activeMode = "ALL", modeExpiresAt = 0L, modeDurationMinutes = 0)
                   val switchingEarly = s.activeMode != "ALL" && s.activeMode != mode && s.modeExpiresAt > now
                   val base = if (switchingEarly) debit(s, 100, now) ?: return@tx null else s
-                  val next = base.copy(activeMode = mode, modeExpiresAt = now + durationMinutes * 60_000L, modeDurationMinutes = durationMinutes)
-                  if (switchingEarly) next.log(-100, "Mode switch penalty", "Changed mode before expiry · 100 Coins") else next
+                  if (mode == "ALL") {
+                      val reset = base.copy(activeMode = "ALL", modeExpiresAt = 0L, modeDurationMinutes = 0)
+                      if (switchingEarly) reset.log(-100, "Mode switch penalty", "Left mode before expiry · 100 Coins") else reset
+                  } else {
+                      val next = base.copy(activeMode = mode, modeExpiresAt = now + durationMinutes * 60_000L, modeDurationMinutes = durationMinutes)
+                      if (switchingEarly) next.log(-100, "Mode switch penalty", "Changed mode before expiry · 100 Coins") else next
+                  }
               }
           }
 
