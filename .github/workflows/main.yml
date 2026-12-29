@@ -1014,13 +1014,15 @@ jobs:
           set -euo pipefail
           DIR="${{ steps.project.outputs.dir }}"
           ROOT="$DIR/app/src/main/java/com/agon/app"
-          for FILE in \\
-            "$ROOT/data/Models.kt" \\
-            "$ROOT/data/CoinBank.kt" \\
-            "$ROOT/enforcement/ScreenTracker.kt" \\
-            "$ROOT/enforcement/SystemReceiver.kt" \\
-            "$ROOT/ui/screens/HomeScreen.kt" \\
-            "$ROOT/ui/theme/Color.kt"; do
+          FILES=(
+            "$ROOT/data/Models.kt"
+            "$ROOT/data/CoinBank.kt"
+            "$ROOT/enforcement/ScreenTracker.kt"
+            "$ROOT/enforcement/SystemReceiver.kt"
+            "$ROOT/ui/screens/HomeScreen.kt"
+            "$ROOT/ui/theme/Color.kt"
+          )
+          for FILE in "${FILES[@]}"; do
             echo "===== EXACT SOURCE: $FILE ====="
             cat "$FILE"
           done
