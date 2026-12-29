@@ -135,7 +135,7 @@ jobs:
                 (if (selectedFolderId == null) !assignedToFolder else selectedFolder?.packages?.contains(app.pkg) == true) &&
                 (query.isBlank() || app.label.contains(query.trim(), true))"""
           if old_filter not in s:
-              raise SystemExit("Could not locate app filtering block; refusing unsafe patch")
+              raise SystemExit("Could not locate app filter; refusing unsafe patch")
           s = s.replace(old_filter, new_filter, 1)
           start = s.index("@Composable" + chr(10) + "private fun FolderWheel(")
           end = s.index(chr(10) + "@Composable", start + 1)
@@ -150,8 +150,8 @@ private fun FolderWheel(
 ) {
     val count = folders.size
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().height(278.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(264.dp).pointerInput(folders, enabled) {
+        Box(Modifier.fillMaxWidth().height(286.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(270.dp).pointerInput(folders, enabled) {
                 detectTapGestures { point ->
                     if (!enabled || folders.isEmpty()) return@detectTapGestures
                     val dx = point.x - size.width / 2f
@@ -164,14 +164,14 @@ private fun FolderWheel(
                 }
             }) {
                 if (count == 0) {
-                    drawCircle(Gold.copy(alpha = .22f), style = Stroke(width = 3.dp.toPx()))
+                    drawCircle(Gold.copy(alpha = .25f), style = Stroke(width = 3.dp.toPx()))
                 } else {
                     val sweep = 360f / count
                     folders.forEachIndexed { index, folder ->
                         val start = -90f + index * sweep
                         val base = if (folder.id == selectedFolderId) Gold else listOf(Color(0xFF34404A), Color(0xFF4A3B2B), Color(0xFF35483F), Color(0xFF40364D))[index % 4]
-                        drawArc(base.copy(alpha = if (folder.id == selectedFolderId) .38f else .22f), start, sweep - 2f, true)
-                        drawArc(base.copy(alpha = .72f), start, sweep - 2f, true, style = Stroke(width = 2.dp.toPx()))
+                        drawArc(base.copy(alpha = if (folder.id == selectedFolderId) .34f else .18f), start, sweep - 2f, true)
+                        drawArc(base.copy(alpha = .65f), start, sweep - 2f, true, style = Stroke(width = 2.dp.toPx()))
                         val mid = (start + sweep / 2f) * PI.toFloat() / 180f
                         val r = minOf(size.width, size.height) * .34f
                         drawIntoCanvas { canvas ->
@@ -179,7 +179,7 @@ private fun FolderWheel(
                                 color = android.graphics.Color.WHITE
                                 textAlign = android.graphics.Paint.Align.CENTER
                                 textSize = 12.dp.toPx()
-                        }
+                            }
                             canvas.nativeCanvas.drawText("+", size.width / 2f + cos(mid) * r, size.height / 2f + sin(mid) * r, paint)
                         }
                     }
@@ -221,7 +221,7 @@ private fun FolderWheel(
             }
         }
     }
-    Text(if (folders.isEmpty()) "اضغط + لإنشاء أول قسم" else "اختر قطاعًا أو اسم القسم لعرض تطبيقاته", color = Muted, fontSize = 11.sp, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    Text(if (folders.isEmpty()) "اضغط + لإنشاء أول قسم" else "اختر اسم القسم لعرض تطبيقاته", color = Muted, fontSize = 11.sp, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
 }"""
           s = s[:start] + wheel + s[end:]
           p.write_text(s)
