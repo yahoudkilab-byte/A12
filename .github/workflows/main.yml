@@ -1319,7 +1319,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          DIR="\${{ steps.project.outputs.dir }}"
+          DIR="${{ steps.project.outputs.dir }}"
           python3 - "$DIR" <<'PY'
           import pathlib, sys
           root = pathlib.Path(sys.argv[1]) / "app/src/main/java/com/agon/app"
@@ -1337,8 +1337,8 @@ jobs:
 
           c = coin.read_text()
           old_mode = '''    fun setActiveMode(mode: String): Boolean =
-        if (_state.value.securityMode || mode !in setOf("ALL", "WORK", "ENTERTAINMENT", "KIDS")) false
-        else tx { it.copy(activeMode = mode) }'''
+                  if (_state.value.securityMode || mode !in setOf("ALL", "WORK", "ENTERTAINMENT", "KIDS")) false
+                  else tx { it.copy(activeMode = mode) }'''
           new_mode = '''    fun setActiveMode(mode: String, durationMinutes: Int = 60): Boolean {
               if (_state.value.securityMode || mode !in setOf("ALL", "WORK", "ENTERTAINMENT", "KIDS")) return false
               if (mode != "ALL" && durationMinutes !in 1..43200) return false
