@@ -440,22 +440,7 @@ jobs:
                   raise SystemExit("FolderWheel signature missing")
               s = s.replace(signature_anchor, signature_anchor + "\n    lockedFolderIds: Set<String>,\n    onToggleFolderLock: (String) -> Unit,", 1)
 
-          wheel_anchor = '                          Text(\n                              "All apps",'
-          lock_row = """                          folders.forEach { folder ->
-                              Text(
-                                  if (folder.id in lockedFolderIds) "🔒" else "🔓",
-                                  color = if (folder.id in lockedFolderIds) Gold else Ivory,
-                                  modifier = Modifier.clickable(enabled = enabled) { onToggleFolderLock(folder.id) }
-                                      .background(Graphite.copy(alpha = .65f), RoundedCornerShape(10.dp))
-                                      .padding(horizontal = 7.dp, vertical = 5.dp),
-                              )
-                          }
-          """
-          if "onToggleFolderLock(folder.id)" not in s:
-              if wheel_anchor not in s:
-                  raise SystemExit("FolderWheel All apps control missing")
-              s = s.replace(wheel_anchor, lock_row + wheel_anchor, 1)
-
+          # Lock/unlock is shown in the selected folder dialog header below.
           header_anchor = '                            Text(folders.firstOrNull { it.id == selectedFolderId }?.name ?: "Apps", color = Gold, fontSize = 20.sp, modifier = Modifier.weight(1f))'
           header_add = """                            val currentFolderLocked = selectedFolderId in lockedFolderIds
                                       TextButton(onClick = { selectedFolderId?.let(onToggleFolderLock) }, enabled = enabled) {
