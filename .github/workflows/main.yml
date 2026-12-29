@@ -238,7 +238,15 @@ jobs:
                                        }
                                    }
                                    Text("${selectedApps.size} applications", color = Muted, fontSize = 12.sp)
-                                   Spacer(Modifier.height(12.dp))
+                                   androidx.compose.material3.TextButton(
+                                       onClick = { onAddApps(selectedFolderId) },
+                                       modifier = Modifier.fillMaxWidth(),
+                                       enabled = enabled,
+                                   ) {
+                                       Icon(Icons.Default.Add, null, tint = Gold)
+                                       Text("إضافة مجموعة تطبيقات", color = Gold)
+                                   }
+                                   Spacer(Modifier.height(8.dp))
                                    LazyVerticalGrid(
                                        columns = GridCells.Fixed(3),
                                        modifier = Modifier.fillMaxSize(),
