@@ -137,13 +137,9 @@ jobs:
           if old_filter not in s:
               print("APP FILTER NOT MATCHED. Showing relevant source lines for a safe follow-up patch:")
               lines = s.splitlines()
-              hits = [i for i, line in enumerate(lines) if any(term in line for term in ("hiddenFromLauncher", "selectedFolderId", "selectedFolder", "activeMode", "packages.contains"))]
-              shown = set()
-              for i in hits:
-                  for j in range(max(0, i - 4), min(len(lines), i + 5)):
-                      if j not in shown:
-                          print(f"{j + 1}: {lines[j]}")
-                          shown.add(j)
+              print("===== APP DRAWER SOURCE LINES 110-360 =====")
+              for j in range(109, min(len(lines), 360)):
+                  print(f"{j + 1}: {lines[j]}")
               raise SystemExit("Diagnostic stop: app filter source differs; no unsafe edit was made")
           s = s.replace(old_filter, new_filter, 1)
           start = s.index("@Composable" + chr(10) + "          private fun FolderWheel(")
