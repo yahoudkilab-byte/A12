@@ -293,7 +293,7 @@ jobs:
               )
           }
 
-"""
+          """
           s = s.replace(dialog_anchor, move_dialog + dialog_anchor, 1)
           p.write_text(s)
           print("Applied radial wheel and folder-only app visibility changes:", p)
