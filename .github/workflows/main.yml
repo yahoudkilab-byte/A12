@@ -578,6 +578,119 @@ jobs:
           print("Added persistent task folders and radial Tasks wheel")
           PY
 
+      - name: Replace Tasks top tabs with task-type radial wheel
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          python3 - "$DIR" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1]) / "app/src/main/java/com/agon/app/ui/screens/TasksScreen.kt"
+          s = p.read_text()
+
+          # Remove the horizontal Hourly/Daily/etc. tab strip from the top bar.
+          start = s.find("                    ScrollableTabRow(")
+          if start < 0:
+              raise SystemExit("Tasks tab strip start not found")
+          end_marker = "                    )\n                }"
+          end = s.find(end_marker, start)
+          if end < 0:
+              raise SystemExit("Tasks tab strip end not found")
+          s = s[:start] + s[end + len("                    )\n"):]
+
+          # Replace the custom user-folder wheel with the actual TaskType categories.
+          old = "                TaskFoldersWheel(state.taskFolders, selectedTaskFolder, { selectedTaskFolder = it }, { createTaskFolder = true })"
+          if old not in s:
+              raise SystemExit("Existing Tasks wheel call not found")
+          s = s.replace(old, "                TaskTypeWheel(types = types, selectedIndex = section, onSelect = { section = it })", 1)
+
+          # The type-specific AnimatedContent remains directly below the wheel, so
+          # selecting a sector displays only that category's tasks.
+          if "private fun TaskTypeWheel(" not in s:
+              s += """
+
+          @Composable
+          private fun TaskTypeWheel(
+              types: List<TaskType>,
+              selectedIndex: Int,
+              onSelect: (Int) -> Unit,
+          ) {
+              Box(
+                  modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                  contentAlignment = Alignment.Center,
+              ) {
+                  Box(Modifier.size(236.dp), contentAlignment = Alignment.Center) {
+                      Canvas(
+                          Modifier.fillMaxSize().pointerInput(types, selectedIndex) {
+                              detectTapGestures { point ->
+                                  if (types.isEmpty()) return@detectTapGestures
+                                  val dx = point.x - size.width / 2f
+                                  val dy = point.y - size.height / 2f
+                                  val radius = kotlin.math.sqrt(dx * dx + dy * dy)
+                                  if (radius < minOf(size.width, size.height) * .19f) return@detectTapGestures
+                                  val angle = (atan2(dy, dx) * 180.0 / PI + 90.0 + 360.0) % 360.0
+                                  val index = (angle / (360.0 / types.size)).toInt().coerceIn(0, types.lastIndex)
+                                  onSelect(index)
+                              }
+                          }
+                      ) {
+                          val sweep = 360f / types.size
+                          types.forEachIndexed { index, type ->
+                              val start = -90f + index * sweep
+                              val active = index == selectedIndex
+                              val palette = listOf(Color(0xFF34404A), Color(0xFF4A3B2B), Color(0xFF35483F), Color(0xFF40364D))
+                              val color = if (active) Gold else palette[index % palette.size]
+                              drawArc(
+                                  color.copy(alpha = if (active) .48f else .24f),
+                                  start,
+                                  sweep - 2f,
+                                  true,
+                              )
+                              drawArc(color.copy(alpha = .8f), start, sweep - 2f, true, style = Stroke(width = 2.dp.toPx()))
+                          }
+                      }
+                      types.forEachIndexed { index, type ->
+                          val angle = (-90.0 + (index + .5) * (360.0 / types.size)) * PI / 180.0
+                          Text(
+                              text = type.title,
+                              color = if (index == selectedIndex) GoldLight else Ivory,
+                              fontSize = 11.sp,
+                              fontWeight = if (index == selectedIndex) FontWeight.Bold else FontWeight.Medium,
+                              maxLines = 2,
+                              textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                              modifier = Modifier
+                                  .offset(
+                                      x = (kotlin.math.cos(angle) * 82.0).dp,
+                                      y = (kotlin.math.sin(angle) * 82.0).dp,
+                                  )
+                                  .width(68.dp)
+                                  .clip(RoundedCornerShape(8.dp))
+                                  .background(Graphite.copy(alpha = .72f))
+                                  .padding(horizontal = 3.dp, vertical = 5.dp)
+                          )
+                      }
+                      Surface(
+                          modifier = Modifier.size(78.dp),
+                          shape = RoundedCornerShape(50),
+                          color = Graphite.copy(alpha = .96f),
+                          border = androidx.compose.foundation.BorderStroke(1.dp, Gold.copy(alpha = .7f)),
+                          shadowElevation = 8.dp,
+                      ) {
+                          Box(contentAlignment = Alignment.Center) {
+                              Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                  Text(types[selectedIndex].title, color = GoldLight, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                  Text("TASKS", color = Muted, fontSize = 8.sp)
+                              }
+                          }
+                      }
+                  }
+              }
+          }
+          """
+          p.write_text(s)
+          print("Replaced top task tabs with a selectable TaskType radial wheel:", p)
+          PY
+
       - name: Build Android APK
         shell: bash
         run: |
