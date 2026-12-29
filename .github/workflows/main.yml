@@ -1315,6 +1315,138 @@ jobs:
           print("Coin Monster is always visible and starts from Home")
           PY
 
+      - name: Add mode duration, one-tap app launch and custom task minutes
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="\${{ steps.project.outputs.dir }}"
+          python3 - "$DIR" <<'PY'
+          import pathlib, sys
+          root = pathlib.Path(sys.argv[1]) / "app/src/main/java/com/agon/app"
+          models = root / "data/Models.kt"
+          coin = root / "data/CoinBank.kt"
+          home = root / "ui/screens/HomeScreen.kt"
+          main = root / "MainActivity.kt"
+
+          m = models.read_text()
+          if "val modeExpiresAt: Long = 0L," not in m:
+              anchor = '    val activeMode: String = "ALL",'
+              if anchor not in m: raise SystemExit("AppState activeMode field missing")
+              m = m.replace(anchor, anchor + '\n    val modeExpiresAt: Long = 0L,\n    val modeDurationMinutes: Int = 0,', 1)
+              models.write_text(m)
+
+          c = coin.read_text()
+          old_mode = '''    fun setActiveMode(mode: String): Boolean =
+              if (_state.value.securityMode || mode !in setOf("ALL", "WORK", "ENTERTAINMENT", "KIDS")) false
+              else tx { it.copy(activeMode = mode) }'''
+          new_mode = '''    fun setActiveMode(mode: String, durationMinutes: Int = 60): Boolean {
+              if (_state.value.securityMode || mode !in setOf("ALL", "WORK", "ENTERTAINMENT", "KIDS")) return false
+              if (mode != "ALL" && durationMinutes !in 1..43200) return false
+              val now = System.currentTimeMillis()
+              return tx { s ->
+                  if (mode == "ALL") return@tx s.copy(activeMode = "ALL", modeExpiresAt = 0L, modeDurationMinutes = 0)
+                  val switchingEarly = s.activeMode != "ALL" && s.activeMode != mode && s.modeExpiresAt > now
+                  val base = if (switchingEarly) debit(s, 100, now) ?: return@tx null else s
+                  val next = base.copy(activeMode = mode, modeExpiresAt = now + durationMinutes * 60_000L, modeDurationMinutes = durationMinutes)
+                  if (switchingEarly) next.log(-100, "Mode switch penalty", "Changed mode before expiry · 100 Coins") else next
+              }
+          }
+
+          fun expireActiveMode(now: Long = System.currentTimeMillis()): Boolean = tx { s ->
+              if (s.activeMode != "ALL" && s.modeExpiresAt > 0L && now >= s.modeExpiresAt)
+                  s.copy(activeMode = "ALL", modeExpiresAt = 0L, modeDurationMinutes = 0)
+              else null
+          }'''
+          if old_mode in c:
+              c = c.replace(old_mode, new_mode, 1)
+          elif "fun setActiveMode(mode: String, durationMinutes: Int = 60)" not in c:
+              raise SystemExit("CoinBank setActiveMode source did not match")
+          coin.write_text(c)
+
+          if '    MINUTES("Minutes", 60_000L),' not in m:
+              anchor = '    HOURS("Hours", 3_600_000L),'
+              if anchor not in m: raise SystemExit("RepeatUnit HOURS anchor missing")
+              m = m.replace(anchor, '    MINUTES("Minutes", 60_000L),\n' + anchor, 1)
+              models.write_text(m)
+
+          h = home.read_text()
+          if "var pendingModeDuration by remember" not in h:
+              anchor = '    var modeEditor by remember { mutableStateOf<String?>(null) }'
+              if anchor not in h: raise SystemExit("Home modeEditor state anchor missing")
+              h = h.replace(anchor, anchor + '\n    var pendingModeDuration by remember { mutableStateOf<String?>(null) }\n    var modeDurationInput by remember { mutableStateOf("60") }', 1)
+
+          old_click = 'FilterChip(selected = state.activeMode == key, onClick = { if (!state.securityMode) CoinBank.setActiveMode(key) else notify("Security Mode is enabled") }, enabled = !state.securityMode, label = { Text(label) })'
+          new_click = '''FilterChip(selected = state.activeMode == key, onClick = {
+                                  if (state.securityMode) notify("Security Mode is enabled")
+                                  else if (key == "ALL") CoinBank.setActiveMode("ALL")
+                                  else { pendingModeDuration = key; modeDurationInput = "60" }
+                              }, enabled = !state.securityMode, label = { Text(label) })'''
+          if old_click in h: h = h.replace(old_click, new_click, 1)
+          elif "pendingModeDuration = key" not in h: raise SystemExit("Home mode selection chip not found")
+
+          if "CoinBank.expireActiveMode(now)" not in h:
+              anchor = '    LaunchedEffect(now, state.focusEnabled) {'
+              if anchor not in h: raise SystemExit("Home focus LaunchedEffect anchor missing")
+              h = h.replace(anchor, '    LaunchedEffect(now, state.modeExpiresAt, state.activeMode) { CoinBank.expireActiveMode(now) }\n' + anchor, 1)
+
+          if "pendingModeDuration?.let { mode ->" not in h:
+              anchor = '    modeEditor?.let { mode ->'
+              dialog = '''    pendingModeDuration?.let { mode ->
+              val duration = modeDurationInput.toIntOrNull()
+              val validDuration = duration != null && duration in 1..43200
+              val earlySwitch = state.activeMode != "ALL" && state.activeMode != mode && state.modeExpiresAt > now
+              AlertDialog(
+                  onDismissRequest = { pendingModeDuration = null },
+                  containerColor = Graphite,
+                  title = { Text("Set \${mode.lowercase()} mode duration", color = GoldLight) },
+                  text = {
+                      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                          Text("Choose how many minutes this mode will stay active. Maximum: 30 days.", color = Ivory)
+                          OutlinedTextField(
+                              value = modeDurationInput,
+                              onValueChange = { modeDurationInput = it.filter(Char::isDigit).take(5) },
+                              label = { Text("Duration in minutes") },
+                              singleLine = true,
+                              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                          )
+                          if (earlySwitch) Text("Changing mode before this period ends costs 100 Coins.", color = Ruby, fontSize = 12.sp)
+                      }
+                  },
+                  confirmButton = {
+                      TextButton(enabled = validDuration && (!earlySwitch || CoinBank.balance(state, now) >= 100), onClick = {
+                          if (CoinBank.setActiveMode(mode, duration!!)) {
+                              pendingModeDuration = null
+                              notify(if (earlySwitch) "Mode changed · 100 Coins deducted" else "Mode activated")
+                          } else notify("Not enough Coins to change mode. 100 required.")
+                      }) { Text("Start mode", color = Gold) }
+                  },
+                  dismissButton = { TextButton(onClick = { pendingModeDuration = null }) { Text("Cancel", color = Muted) } },
+              )
+          }
+
+          '''
+              if anchor not in h: raise SystemExit("Home mode editor dialog insertion point missing")
+              h = h.replace(anchor, dialog + anchor, 1)
+
+          h = h.replace(
+              'if (breakConfirmDialog && state.breakEnabled && state.activeMode == "KIDS") breakConfirmDialog = false',
+              'if (state.activeMode == "KIDS") { breakConfirmDialog = false; skipBreakConfirm = false }'
+          )
+          home.write_text(h)
+
+          a = main.read_text()
+          a = a.replace('onLaunch = { launchTarget = it }', 'onLaunch = { if (!AppCatalog.launch(ctx, it.pkg)) notify("Could not open \${it.label}") }')
+          start = a.find('    launchTarget?.let { app ->')
+          end = a.find('    actionTarget?.let { app ->', start)
+          if start >= 0 and end > start:
+              a = a[:start] + a[end:]
+          elif start >= 0:
+              raise SystemExit("Could not locate end of app launch confirmation sheet")
+          main.write_text(a)
+
+          print("Added timed modes, early-switch 100-Coin penalty, Kids break suppression, one-tap app launch, and custom task minutes.")
+          PY
+
       - name: Build Android APK
         shell: bash
         run: |
