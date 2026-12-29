@@ -137,8 +137,8 @@ jobs:
           if old_filter not in s:
               raise SystemExit("Could not locate app filtering block; refusing unsafe patch")
           s = s.replace(old_filter, new_filter, 1)
-          start = s.index("@Composable\\nprivate fun FolderWheel(")
-          end = s.index("\\n@Composable", start + 1)
+          start = s.index("@Composable\nprivate fun FolderWheel(")
+          end = s.index("\n@Composable", start + 1)
           wheel = """@Composable
 private fun FolderWheel(
     folders: List<Folder>,
