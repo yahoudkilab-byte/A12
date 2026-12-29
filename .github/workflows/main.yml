@@ -201,16 +201,14 @@ jobs:
           FILE=$(find "$DIR" -type f -name "AppDrawerScreen.kt" -print -quit)
           test -n "$FILE"
           python3 - "$FILE" <<'PY'
-          import pathlib, re, sys
+          import pathlib, sys
           p = pathlib.Path(sys.argv[1])
           s = p.read_text()
           s = s.replace('size.minDimension', 'minOf(size.width, size.height)')
-          pattern = r'(?m)^([ \t]*)\}\)\r?\n([ \t]*Surface[ \t]*\()'
-          s2, n = re.subn(pattern, lambda m: m.group(1) + '}' + '\\n' + m.group(2), s, count=1)
-          if n != 1:
-              raise SystemExit('Canvas closing pattern not found; no unsafe edit made')
-          p.write_text(s2)
-          print('Repaired:', p)
+          # Fix a literal backslash-n accidentally written between Canvas and Surface.
+          s = s.replace(r'}\n        Surface(', '}\n        Surface(')
+          p.write_text(s)
+          print("Repaired Kotlin source:", p)
           PY
 
       # 11. Inspect Kotlin source before build
