@@ -412,12 +412,16 @@ jobs:
           if a in s: s = s.replace(a, a + "\n    onToggleFolderLock: (String, Boolean) -> Unit,", 1)
           elif "onToggleFolderLock: (String, Boolean) -> Unit" not in s: raise SystemExit("FolderWheel signature missing")
 
-          # Add the callback to the FolderWheel invocation using the actual
-          # callback body, whose indentation can vary after earlier patches.
-          import re
+          # Diagnose the exact FolderWheel call shape before wiring its callback.
           if "onToggleFolderLock = {" not in s:
-              call_match = re.search(r'(?ms)^([ \t]*)onAddApps[ \t]*=[ \t]*\{[^\n]*->.*?^([ \t]*\},)[ \t]*
-
+              lines = s.splitlines()
+              hits = [i for i, line in enumerate(lines) if "FolderWheel(" in line]
+              print("FolderWheel invocation locations:", hits)
+              for i in hits:
+                  print("\\n===== FolderWheel invocation =====")
+                  print("\\n".join(f"{j+1}: {lines[j]}" for j in range(max(0, i-5), min(len(lines), i+90))))
+              raise SystemExit("Diagnostic stop: inspect actual FolderWheel invocation above")
+          
           # Draw a lock glyph on each locked segment.
           a = '                                      canvas.nativeCanvas.drawText(label, size.width / 2f + cos(mid) * radius, size.height / 2f + sin(mid) * radius, paint)'
           b = a + """
