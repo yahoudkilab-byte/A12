@@ -142,7 +142,9 @@ jobs:
           next_marker = chr(10) + "@Composable"
           end = s.find(next_marker, start + len(needle))
           if end < 0:
-              raise SystemExit("Could not locate next composable after FolderWheel")
+              # FolderWheel is the final composable in this source file.
+              # Keep any trailing newline/comments intact while replacing to EOF.
+              end = len(s)
           wheel = """@Composable
           private fun FolderWheel(
               folders: List<Folder>,
