@@ -959,6 +959,28 @@ jobs:
           print("Removed lower task-folder wheel, enlarged category wheel, and added large branch panel")
           PY
 
+      - name: Diagnose Spin result timing
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          python3 - "$DIR" <<'PY'
+          import pathlib, re, sys
+          root = pathlib.Path(sys.argv[1]) / "app/src/main"
+          terms = re.compile(r"active\\s*spin\\s*coins|activeSpin|spinResult|spin.*result|result.*spin", re.I)
+          found = 0
+          for p in root.rglob("*.kt"):
+              lines = p.read_text(errors="ignore").splitlines()
+              hits = [i for i, line in enumerate(lines) if terms.search(line)]
+              if hits:
+                  print("\\n===== SPIN SOURCE:", p, "=====")
+                  for i in hits:
+                      lo, hi = max(0, i-12), min(len(lines), i+18)
+                      print("\\n".join(f"{j+1}: {lines[j]}" for j in range(lo, hi)))
+                      found += 1
+          print("Spin timing matches:", found)
+          PY
+
       - name: Build Android APK
         shell: bash
         run: |
