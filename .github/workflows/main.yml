@@ -1229,6 +1229,32 @@ jobs:
           print("Coin Monster integration installed in Models, CoinBank, ScreenTracker and HomeScreen")
           PY
 
+      - name: Ensure coin monster is visible and starts with the home screen
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          python3 - "$DIR" <<'PY'
+          import pathlib, sys
+          home = pathlib.Path(sys.argv[1]) / "app/src/main/java/com/agon/app/ui/screens/HomeScreen.kt"
+          h = home.read_text()
+          # Never hide the creature merely because the unlock broadcast was missed.
+          h = h.replace('              if (!started) return\n', '')
+          # Start/resume the active session when Home is displayed. The bank method
+          # itself handles a completed 15-minute rest and is safe to call once per resume.
+          anchor = '    LaunchedEffect(now, state.monsterLastActiveAt) { CoinBank.updateMonster(now) }'
+          start = '''    LaunchedEffect(state.monsterLastActiveAt) {
+              if (state.monsterLastActiveAt <= 0L) CoinBank.monsterUnlock(now)
+          }
+          '''
+          if anchor not in h:
+              raise SystemExit("Monster update effect anchor missing")
+          if "CoinBank.monsterUnlock(now)" not in h:
+              h = h.replace(anchor, start + anchor, 1)
+          home.write_text(h)
+          print("Coin Monster is always visible and starts from Home")
+          PY
+
       - name: Build Android APK
         shell: bash
         run: |
