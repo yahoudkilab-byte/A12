@@ -649,6 +649,116 @@ jobs:
           print("Task category wheel inserted")
           PY
 
+      - name: Simplify Tasks wheel and open large task branch panel
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          python3 - "$DIR" <<'PY'
+          import pathlib, re, sys
+          p = pathlib.Path(sys.argv[1]) / "app/src/main/java/com/agon/app/ui/screens/TasksScreen.kt"
+          s = p.read_text()
+
+          # Remove the secondary wheel for user-created task folders.
+          s = re.sub(r"(?m)^\s*TaskFoldersWheel\(state\.taskFolders, selectedTaskFolder, \{ selectedTaskFolder = it \}, \{ createTaskFolder = true \}\)\s*\n", "", s, count=1)
+          for line in [
+              "    var selectedTaskFolder by remember { mutableStateOf<String?>(null) }\n",
+              "    var createTaskFolder by remember { mutableStateOf(false) }\n",
+              "    var folderName by remember { mutableStateOf(\"\") }\n",
+              "    var addTasksToFolder by remember { mutableStateOf(false) }\n",
+          ]:
+              s = s.replace(line, "", 1)
+
+          # A category tap opens its own large panel instead of merely switching
+          # the list underneath the wheel.
+          state_anchor = "    var deleting by remember { mutableStateOf<TaskItem?>(null) }"
+          if state_anchor not in s:
+              raise SystemExit("Tasks state anchor missing")
+          s = s.replace(state_anchor, state_anchor + "\n    var openedTaskType by remember { mutableStateOf<TaskType?>(null) }", 1)
+
+          s = s.replace(
+              "TaskTypeWheel(types = types, selectedIndex = section, onSelect = { section = it })",
+              "TaskTypeWheel(types = types, selectedIndex = section, onSelect = { section = it; openedTaskType = types[it] })",
+              1
+          )
+
+          # Remove the always-visible add-task floating button. Adding is only
+          # available inside the selected branch panel.
+          fab = re.compile(r"(?ms)^\s*floatingActionButton = \{.*?^\s*\},\n(?=\s*\) \{ pad ->)")
+          s, n = fab.subn("", s, count=1)
+          if n != 1:
+              raise SystemExit("Tasks floating action button block not found")
+
+          # The task list is shown in the branch panel, not below the wheel.
+          content = re.compile(r"(?ms)^\s*Column\(Modifier\.padding\(pad\)\) \{.*?^\s*\}(?=\n\s*\n\s*\})")
+          s, n = content.subn("            Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) {\n                Text(\"اختر فرعاً من العجلة لعرض مهامه\", color = Muted, fontSize = 14.sp)\n            }", s, count=1)
+          if n != 1:
+              raise SystemExit("Tasks main content block not found")
+
+          # Delete the old folder dialogs; keep the normal task editor and delete confirmation.
+          folder_dialog_start = s.find("    if (createTaskFolder) {")
+          editor_anchor = s.find("    editor?.let { e ->")
+          if folder_dialog_start >= 0:
+              if editor_anchor < folder_dialog_start:
+                  raise SystemExit("Task editor appears before obsolete folder dialogs")
+              s = s[:folder_dialog_start] + s[editor_anchor:]
+
+          # Insert a large branch panel with Close and Add Tasks controls.
+          panel_anchor = "    editor?.let { e ->"
+          panel = """
+              openedTaskType?.let { type ->
+                  Dialog(onDismissRequest = { openedTaskType = null }) {
+                      LuxCard(Modifier.fillMaxWidth().height(620.dp)) {
+                          Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                              Column(Modifier.weight(1f)) {
+                                  GoldText(type.title, size = 22)
+                                  Text("Tasks in this branch", color = Muted, fontSize = 12.sp)
+                              }
+                              TextButton(onClick = { openedTaskType = null }) {
+                                  Icon(Icons.Default.Close, "Close", tint = Ivory)
+                                  Text("Close", color = Ivory)
+                              }
+                          }
+                          Box(Modifier.weight(1f).fillMaxWidth()) {
+                              TaskSection(
+                                  type, state.tasks.filter { it.type == type }, now, toggle,
+                                  onEdit = { editor = EditorState(type, it); openedTaskType = null },
+                                  onDelete = { deleting = it; openedTaskType = null },
+                              )
+                          }
+                          Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                              TextButton(onClick = { openedTaskType = null }, modifier = Modifier.weight(1f)) {
+                                  Text("Close", color = Muted)
+                              }
+                              androidx.compose.material3.Button(
+                                  onClick = { editor = EditorState(type, null); openedTaskType = null },
+                                  modifier = Modifier.weight(1f),
+                                  colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Onyx),
+                              ) {
+                                  Icon(Icons.Default.Add, null)
+                                  Text("Add Tasks", fontWeight = FontWeight.Bold)
+                              }
+                          }
+                      }
+                  }
+              }
+
+          """
+          if panel_anchor not in s:
+              raise SystemExit("Task editor insertion point missing")
+          s = s.replace(panel_anchor, panel + panel_anchor, 1)
+
+          # Enlarge the main radial wheel.
+          s = s.replace("Box(Modifier.size(236.dp), contentAlignment = Alignment.Center)", "Box(Modifier.size(292.dp), contentAlignment = Alignment.Center)", 1)
+          s = s.replace("kotlin.math.cos(angle) * 82.0", "kotlin.math.cos(angle) * 104.0", 1)
+          s = s.replace("kotlin.math.sin(angle) * 82.0", "kotlin.math.sin(angle) * 104.0", 1)
+          s = s.replace("fontSize = 10.sp, fontWeight =", "fontSize = 12.sp, fontWeight =", 1)
+          s = s.replace(".width(68.dp).clip(RoundedCornerShape(8.dp))", ".width(82.dp).clip(RoundedCornerShape(8.dp))", 1)
+
+          p.write_text(s)
+          print("Removed lower task-folder wheel, enlarged category wheel, and added large branch panel")
+          PY
+
       - name: Build Android APK
         shell: bash
         run: |
