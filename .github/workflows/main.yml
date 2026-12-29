@@ -263,33 +263,15 @@ jobs:
           if dialog_anchor not in s:
               raise SystemExit("Could not locate folder name dialog")
           move_dialog = """    editingFolderApp?.let { app ->
-              AlertDialog(
-                  onDismissRequest = { editingFolderApp = null },
-                  containerColor = Graphite,
-                  title = { Text("Manage ${app.label}", color = Gold) },
-                  text = {
-                      Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                          Text("Move this app to another folder:", color = Ivory, fontSize = 13.sp)
-                          state.folders.filter { it.id != selectedFolderId }.forEach { folder ->
-                              TextButton(
-                                  enabled = !state.securityMode,
-                                  onClick = {
-                                      CoinBank.addToFolder(folder.id, app.pkg)
-                                      selectedFolderId = folder.id
-                                      editingFolderApp = null
-                                  },
-                              ) { Text("Move to ${folder.name}", color = Gold) }
-                          }
-                          TextButton(
-                              enabled = !state.securityMode,
-                              onClick = {
-                                  CoinBank.removeFromFolders(app.pkg)
-                                  editingFolderApp = null
-                              },
-                          ) { Text("Remove from folder (show in All apps)", color = Ivory) }
-                      }
+              AppActionsSheet(
+                  app = app,
+                  state = state,
+                  onDismiss = { editingFolderApp = null },
+                  onOpen = {
+                      editingFolderApp = null
+                      onLaunch(app)
                   },
-                  confirmButton = { TextButton(onClick = { editingFolderApp = null }) { Text("Done", color = Gold) } },
+                  notify = { },
               )
           }
 
