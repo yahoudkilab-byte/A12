@@ -715,7 +715,6 @@ jobs:
                           Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                               Column(Modifier.weight(1f)) {
                                   GoldText(type.title, size = 22)
-                                  Text("${type.title} tasks", color = Muted, fontSize = 12.sp)
                               }
                               TextButton(onClick = { openedTaskType = null }) {
                                   Icon(Icons.Default.Close, "Close", tint = Ivory)
@@ -752,6 +751,9 @@ jobs:
           s = s.replace(panel_anchor, panel + panel_anchor, 1)
 
           # Keep empty-state instructions and branch panel labels identical to the wheel section title.
+          # Make the TaskSection heading exactly match the selected wheel branch name.
+          s, heading_count = re.subn(r'GoldText\("\$\{type\.title\} tasks", size = ([^)]+)\)', r'GoldText(type.title, size = \1)', s)
+          print("Aligned TaskSection branch heading:", heading_count)
           s = s.replace(
               'Text("Tap “New ${type.title}” — each completion earns 1 Coin.", color = Muted, fontSize = 13.sp)',
               'Text("Tap “Add ${type.title} Task” — each completion earns 1 Coin.", color = Muted, fontSize = 13.sp)'
