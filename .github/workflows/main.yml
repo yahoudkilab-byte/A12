@@ -125,25 +125,24 @@ jobs:
           s = p.read_text()
           s = s.replace('size.minDimension', 'minOf(size.width, size.height)')
           s = s.replace('})' + chr(10) + '        Surface(', '}' + chr(10) + '        Surface(')
-          old_filter = """            app.pkg !in state.hiddenFromLauncher &&
-                (state.activeMode == "ALL" || app.pkg in (allowed ?: emptyList())) &&
-                (selectedFolderId == null || selectedFolder?.packages?.contains(app.pkg) == true) &&
-                (query.isBlank() || app.label.contains(query.trim(), true))"""
-          new_filter = """            val assignedToFolder = state.folders.any { app.pkg in it.packages }
-            app.pkg !in state.hiddenFromLauncher &&
-                (state.activeMode == "ALL" || app.pkg in (allowed ?: emptyList())) &&
-                (if (selectedFolderId == null) !assignedToFolder else selectedFolder?.packages?.contains(app.pkg) == true) &&
-                (query.isBlank() || app.label.contains(query.trim(), true))"""
-          if old_filter not in s:
-              print("APP FILTER NOT MATCHED. Showing relevant source lines for a safe follow-up patch:")
-              lines = s.splitlines()
-              print("===== APP DRAWER SOURCE LINES 110-360 =====")
-              for j in range(109, min(len(lines), 360)):
-                  print(f"{j + 1}: {lines[j]}")
-              raise SystemExit("Diagnostic stop: app filter source differs; no unsafe edit was made")
-          s = s.replace(old_filter, new_filter, 1)
-          start = s.index("@Composable" + chr(10) + "          private fun FolderWheel(")
-          end = s.index(chr(10) + "@Composable", start + 1)
+          import re
+          marker = "            app.pkg !in state.hiddenFromLauncher &&"
+          if marker not in s:
+              raise SystemExit("Could not locate app filter anchor")
+          s = s.replace(marker, "            val assignedToFolder = state.folders.any { app.pkg in it.packages }" + chr(10) + marker, 1)
+          old_condition = "                (selectedFolderId == null || selectedFolder?.packages?.contains(app.pkg) == true) &&"
+          new_condition = "                (if (selectedFolderId == null) !assignedToFolder else selectedFolder?.packages?.contains(app.pkg) == true) &&"
+          if old_condition not in s:
+              raise SystemExit("Could not locate folder condition")
+          s = s.replace(old_condition, new_condition, 1)
+          match = re.search(r"@Composable\\s+private fun FolderWheel\\(", s)
+          if not match:
+              raise SystemExit("Could not locate FolderWheel declaration")
+          start = match.start()
+          next_match = re.search(r"\\n@Composable", s[match.end():])
+          if not next_match:
+              raise SystemExit("Could not locate next composable after FolderWheel")
+          end = match.end() + next_match.start()
           wheel = """@Composable
           private fun FolderWheel(
               folders: List<Folder>,
@@ -178,14 +177,14 @@ jobs:
                                   drawArc(base.copy(alpha = if (folder.id == selectedFolderId) .34f else .18f), start, sweep - 2f, true)
                                   drawArc(base.copy(alpha = .65f), start, sweep - 2f, true, style = Stroke(width = 2.dp.toPx()))
                                   val mid = (start + sweep / 2f) * PI.toFloat() / 180f
-                                  val r = minOf(size.width, size.height) * .34f
+                                  val radius = minOf(size.width, size.height) * .34f
                                   drawIntoCanvas { canvas ->
                                       val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                                           color = android.graphics.Color.WHITE
                                           textAlign = android.graphics.Paint.Align.CENTER
                                           textSize = 12.dp.toPx()
                                       }
-                                      canvas.nativeCanvas.drawText("+", size.width / 2f + cos(mid) * r, size.height / 2f + sin(mid) * r, paint)
+                                      canvas.nativeCanvas.drawText("+", size.width / 2f + cos(mid) * radius, size.height / 2f + sin(mid) * radius, paint)
                                   }
                               }
                           }
