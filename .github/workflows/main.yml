@@ -135,6 +135,14 @@ jobs:
           if old_condition not in s:
               raise SystemExit("Could not locate folder condition")
           s = s.replace(old_condition, new_condition, 1)
+          call_anchor = "folders = state.folders,"
+          if call_anchor not in s:
+              raise SystemExit("Could not locate FolderWheel call")
+          s = s.replace(call_anchor, call_anchor + chr(10) + "                selectedApps = if (selectedFolderId == null) emptyList() else visible," + chr(10) + "                onLaunchApp = onLaunch,", 1)
+          grid_anchor = "                    visible.isEmpty() ->"
+          if grid_anchor not in s:
+              raise SystemExit("Could not locate outside app grid branch")
+          s = s.replace(grid_anchor, "                    selectedFolder != null -> Spacer(Modifier.height(8.dp))" + chr(10) + grid_anchor, 1)
           needle = "@Composable" + chr(10) + "private fun FolderWheel("
           if needle not in s:
               raise SystemExit("Could not locate FolderWheel declaration")
@@ -148,6 +156,8 @@ jobs:
           wheel = """@Composable
           private fun FolderWheel(
               folders: List<Folder>,
+              selectedApps: List<AppEntry>,
+              onLaunchApp: (AppEntry) -> Unit,
               selectedFolderId: String?,
               enabled: Boolean,
               onSelect: (String?) -> Unit,
@@ -191,12 +201,26 @@ jobs:
                               }
                           }
                       }
+                      if (selectedFolderId == null) {
                       Surface(
                           modifier = Modifier.size(72.dp).clickable(enabled = enabled, onClick = onAddFolder),
                           shape = RoundedCornerShape(50), color = Graphite, shadowElevation = 8.dp,
                       ) {
                           Box(contentAlignment = Alignment.Center) {
                               Icon(Icons.Default.Add, "Create folder", tint = Gold, modifier = Modifier.size(36.dp))
+                          }
+                      }
+                      } else {
+                          LazyVerticalGrid(
+                              columns = GridCells.Fixed(3),
+                              modifier = Modifier.size(204.dp).clip(RoundedCornerShape(50)).background(Graphite.copy(alpha = .72f)),
+                              contentPadding = PaddingValues(8.dp),
+                              horizontalArrangement = Arrangement.spacedBy(2.dp),
+                              verticalArrangement = Arrangement.spacedBy(2.dp),
+                          ) {
+                              items(selectedApps.take(9), key = { it.pkg }) { app ->
+                                  AppIconCell(app, onClick = { onLaunchApp(app) }, onLongClick = {})
+                              }
                           }
                       }
                   }
@@ -227,7 +251,7 @@ jobs:
                       }
                   }
               }
-              Text(if (folders.isEmpty()) "اضغط + لإنشاء أول قسم" else "اختر اسم القسم لعرض تطبيقاته", color = Muted, fontSize = 11.sp, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+              Text(if (folders.isEmpty()) "اضغط + لإنشاء أول قسم" else "اختر اسم القسم لعرض تطبيقاته داخل العجلة", color = Muted, fontSize = 11.sp, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
           }"""
           s = s[:start] + wheel + s[end:]
           p.write_text(s)
