@@ -324,6 +324,21 @@ jobs:
           echo "===== EXISTING APP ACTION SHEET ====="
           nl -ba "$DIR/app/src/main/java/com/agon/app/ui/screens/AppSheets.kt" | sed -n '1,150p'
 
+      - name: Inspect Tasks screen source
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          echo "===== KOTLIN FILES ====="
+          find "$DIR/app/src/main" -type f -name "*.kt" -print | sort
+          echo "===== TASK SCREEN CANDIDATES ====="
+          grep -RIlE "TasksScreen|TaskScreen|TaskItem|taskList|tasks" "$DIR/app/src/main" --include="*.kt" | sort | while IFS= read -r FILE; do
+            echo "===== SOURCE: $FILE ====="
+            nl -ba "$FILE" | sed -n '1,700p'
+          done
+          echo "===== TASK MODELS AND PERSISTENCE ====="
+          grep -RInE "data class .*Task|class .*Task|tasks:|mutableStateOf.*task|addTask|updateTask|deleteTask|removeTask|completeTask|toggleTask" "$DIR/app/src/main" --include="*.kt" | head -500 || true
+
       - name: Build Android APK
         shell: bash
         run: |
