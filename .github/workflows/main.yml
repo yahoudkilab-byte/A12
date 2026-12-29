@@ -715,7 +715,7 @@ jobs:
                           Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                               Column(Modifier.weight(1f)) {
                                   GoldText(type.title, size = 22)
-                                  Text("Tasks in this branch", color = Muted, fontSize = 12.sp)
+                                  Text("${type.title} tasks", color = Muted, fontSize = 12.sp)
                               }
                               TextButton(onClick = { openedTaskType = null }) {
                                   Icon(Icons.Default.Close, "Close", tint = Ivory)
@@ -739,7 +739,7 @@ jobs:
                                   colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Onyx),
                               ) {
                                   Icon(Icons.Default.Add, null)
-                                  Text("Add Tasks", fontWeight = FontWeight.Bold)
+                                  Text("Add ${type.title} Task", fontWeight = FontWeight.Bold)
                               }
                           }
                       }
@@ -750,6 +750,12 @@ jobs:
           if panel_anchor not in s:
               raise SystemExit("Task editor insertion point missing")
           s = s.replace(panel_anchor, panel + panel_anchor, 1)
+
+          # Keep empty-state instructions and branch panel labels identical to the wheel section title.
+          s = s.replace(
+              'Text("Tap “New ${type.title}” — each completion earns 1 Coin.", color = Muted, fontSize = 13.sp)',
+              'Text("Tap “Add ${type.title} Task” — each completion earns 1 Coin.", color = Muted, fontSize = 13.sp)'
+          )
 
           # Enlarge the main radial wheel.
           s = s.replace("Box(Modifier.size(236.dp), contentAlignment = Alignment.Center)", "Box(Modifier.size(292.dp), contentAlignment = Alignment.Center)", 1)
