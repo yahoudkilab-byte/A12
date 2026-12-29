@@ -390,17 +390,21 @@ jobs:
           elif "pendingLockedFolderId = folderId" not in s: raise SystemExit("Folder selection callback missing")
 
           # Add lock/unlock action to the opened folder dialog.
-          a = """                                       Text(folders.firstOrNull { it.id == selectedFolderId }?.name ?: "Apps", color = Gold, fontSize = 20.sp, modifier = Modifier.weight(1f))
-                                       androidx.compose.material3.IconButton(onClick = { onSelect(null) })"""
-          b = """                                       val activeFolder = folders.firstOrNull { it.id == selectedFolderId }
-                                       Text(activeFolder?.name ?: "Apps", color = Gold, fontSize = 20.sp, modifier = Modifier.weight(1f))
-                                       androidx.compose.material3.IconButton(onClick = { activeFolder?.let { onToggleFolderLock(it.id, !it.locked) } }, enabled = enabled) {
-                                           Icon(if (activeFolder?.locked == true) Icons.Default.Lock else Icons.Default.LockOpen,
-                                               "Lock or unlock folder", tint = if (activeFolder?.locked == true) Gold else Muted)
-                                       }
-                                       androidx.compose.material3.IconButton(onClick = { onSelect(null) })"""
-          if a in s: s = s.replace(a, b, 1)
-          elif "onToggleFolderLock(it.id" not in s: raise SystemExit("Folder dialog header missing")
+          import re
+          header_pattern = r'(?m)^(\s*)Text\(folders\.firstOrNull \{ it\.id == selectedFolderId \}.*?\n\s*androidx\.compose\.material3\.IconButton\(onClick = \{ onSelect\(null\) \}\)'
+          header_match = re.search(header_pattern, s)
+          if header_match:
+              indent = header_match.group(1)
+              header = """{i}val activeFolder = folders.firstOrNull {{ it.id == selectedFolderId }}
+          {i}Text(activeFolder?.name ?: "Apps", color = Gold, fontSize = 20.sp, modifier = Modifier.weight(1f))
+          {i}androidx.compose.material3.IconButton(onClick = {{ activeFolder?.let {{ onToggleFolderLock(it.id, !it.locked) }} }}, enabled = enabled) {{
+          {i}    Icon(if (activeFolder?.locked == true) Icons.Default.Lock else Icons.Default.LockOpen,
+          {i}        "Lock or unlock folder", tint = if (activeFolder?.locked == true) Gold else Muted)
+          {i}}}
+          {i}androidx.compose.material3.IconButton(onClick = {{ onSelect(null) }})""".format(i=indent)
+              s = s[:header_match.start()] + header + s[header_match.end():]
+          elif "onToggleFolderLock(it.id" not in s:
+              raise SystemExit("Could not locate folder dialog title/close controls for lock action")
 
           a = "    onAddApps: (String) -> Unit,"
           if a in s: s = s.replace(a, a + "\n    onToggleFolderLock: (String, Boolean) -> Unit,", 1)
