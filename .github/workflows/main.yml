@@ -1193,7 +1193,11 @@ jobs:
               val secs = (activeMs / 1000L) % 60L
               LuxCard(Modifier.fillMaxWidth(), padding = PaddingValues(14.dp), highlight = state.monsterCoinsSpent >= 50) {
                   Row(verticalAlignment = Alignment.CenterVertically) {
-                      Text(monster, fontSize = 42.sp, modifier = Modifier.graphicsLayer(scaleX = scale, scaleY = scale))
+                      Image(
+                          painter = painterResource(id = R.drawable.coin_monster),
+                          contentDescription = "Coin Monster",
+                          modifier = Modifier.size(64.dp).graphicsLayer(scaleX = scale, scaleY = scale),
+                      )
                       Spacer(Modifier.width(12.dp))
                       Column(Modifier.weight(1f)) {
                           Text("COIN MONSTER", color = GoldLight, fontWeight = FontWeight.Black, fontSize = 13.sp)
@@ -1224,7 +1228,25 @@ jobs:
           '''
           if ("import androidx.compose.ui.graphics.graphicsLayer" not in h):
               h = h.replace("import androidx.compose.ui.Modifier", "import androidx.compose.ui.Modifier\nimport androidx.compose.ui.graphics.graphicsLayer", 1)
+          # Install the illustrated transparent monster into Android resources.
+          import shutil
+          asset = pathlib.Path("monster-assets/coin_monster.webp")
+          if not asset.exists():
+              raise SystemExit("Illustrated coin monster asset missing from repository")
+          drawable = pathlib.Path(sys.argv[1]) / "app/src/main/res/drawable-nodpi"
+          drawable.mkdir(parents=True, exist_ok=True)
+          shutil.copyfile(asset, drawable / "coin_monster.webp")
+
+          # Add required Compose/resource imports once.
+          package_end = h.find("\n")
+          imports = ["import androidx.compose.foundation.Image", "import androidx.compose.ui.res.painterResource", "import com.agon.app.R"]
+          for imp in imports:
+              if imp not in h:
+                  h = h[:package_end + 1] + imp + "\n" + h[package_end + 1:]
+                  package_end = h.find("\n")
           home.write_text(h)
+
+          print("Illustrated coin monster asset installed in Android drawable resources")
 
           print("Coin Monster integration installed in Models, CoinBank, ScreenTracker and HomeScreen")
           PY
