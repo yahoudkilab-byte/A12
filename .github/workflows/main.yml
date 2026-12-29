@@ -416,9 +416,577 @@ jobs:
           # callback body, whose indentation can vary after earlier patches.
           import re
           if "onToggleFolderLock = {" not in s:
-              call_match = re.search(r'(?s)([ \t]*)onAddApps = \{ folderId ->.*?\n([ \t]*\},)([ \t]*\))', s)
+              call_match = re.search(r'(?ms)^([ \t]*)onAddApps[ \t]*=[ \t]*\{[^\n]*->.*?^([ \t]*\},)[ \t]*
+
+          # Draw a lock glyph on each locked segment.
+          a = '                                      canvas.nativeCanvas.drawText(label, size.width / 2f + cos(mid) * radius, size.height / 2f + sin(mid) * radius, paint)'
+          b = a + """
+                                      if (folder.locked) {
+                                          val lockPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                              color = android.graphics.Color.rgb(255, 205, 90)
+                                              textAlign = android.graphics.Paint.Align.CENTER
+                                              textSize = 14.dp.toPx()
+                                          }
+                                          canvas.nativeCanvas.drawText("🔒",
+                                              size.width / 2f + cos(mid) * (radius + 18.dp.toPx()),
+                                              size.height / 2f + sin(mid) * (radius + 18.dp.toPx()), lockPaint)
+                                      }"""
+          if a in s: s = s.replace(a, b, 1)
+          elif 'drawText("🔒"' not in s: raise SystemExit("Folder wheel label draw anchor missing")
+
+          dialogs = """    if (folderPinDialog) AlertDialog(
+              onDismissRequest = { folderPinDialog = false; folderPin = ""; pendingLockedFolderId = null },
+              containerColor = Graphite,
+              title = { Text("Folder PIN", color = Gold) },
+              text = { OutlinedTextField(value = folderPin, onValueChange = { folderPin = it.filter(Char::isDigit).take(12) },
+                  label = { Text("Enter Hidden Apps PIN") }, singleLine = true) },
+              confirmButton = { TextButton(onClick = {
+                  if (CoinBank.verifyHiddenPin(folderPin)) {
+                      selectedFolderId = pendingLockedFolderId
+                      folderPinDialog = false
+                      pendingLockedFolderId = null
+                      folderPin = ""
+                  } else folderPin = ""
+              }) { Text("Unlock", color = Gold) } },
+              dismissButton = { TextButton(onClick = { folderPinDialog = false; folderPin = ""; pendingLockedFolderId = null }) { Text("Cancel", color = Ivory) } },
+          )
+
+          if (showMissingPinNotice) AlertDialog(
+              onDismissRequest = { showMissingPinNotice = false },
+              containerColor = Graphite,
+              title = { Text("Hidden Apps PIN required", color = Gold) },
+              text = { Text("Set your PIN in Hidden Apps first, then lock folders with the same PIN.", color = Ivory) },
+              confirmButton = { TextButton(onClick = { showMissingPinNotice = false }) { Text("OK", color = Gold) } },
+          )
+
+          """
+          a = "    addAppsFolderId?.let { folderId ->"
+          if a not in s: raise SystemExit("PIN dialog insertion point missing")
+          if "if (folderPinDialog) AlertDialog(" not in s: s = s.replace(a, dialogs + a, 1)
+
+          screen.write_text(s)
+          print("Added folder locks using the existing Hidden Apps PIN")
+          PY
+
+      - name: Inspect app drawer and app-list source
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          FILE=$(find "$DIR" -type f -name "AppDrawerScreen.kt" -print -quit)
+          echo "===== APP DRAWER SOURCE: $FILE ====="
+          nl -ba "$FILE" | sed -n '1,520p'
+          echo "===== RELATED APP/FOLDER REFERENCES ====="
+          grep -RInE "folder|folders|installedApps|appList|apps.filter|LauncherApps|queryIntentActivities|ApplicationInfo" "$DIR/app/src/main" --include='*.kt' | head -300 || true
+          echo "===== PIN/HIDE API DEFINITIONS ====="
+          grep -nEi "fun .*hide|fun .*pin|hiddenFromLauncher|pinnedPackages|togglePinned|setAppHidden|pinApp|hideApp" "$DIR/app/src/main/java/com/agon/app/data/CoinBank.kt" "$DIR/app/src/main/java/com/agon/app/data/Models.kt" || true
+          echo "===== APP ICON CELL SOURCE ====="
+          find "$DIR/app/src/main" -type f -name "AppIconCell.kt" -exec sh -c 'echo "FILE: $1"; nl -ba "$1" | sed -n "1,180p"' _ {} \;
+          echo "===== EXISTING APP ACTION SHEET ====="
+          nl -ba "$DIR/app/src/main/java/com/agon/app/ui/screens/AppSheets.kt" | sed -n '1,150p'
+
+      - name: Inspect Tasks screen source
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          echo "===== KOTLIN FILES ====="
+          find "$DIR/app/src/main" -type f -name "*.kt" -print | sort
+          echo "===== TASK SCREEN CANDIDATES ====="
+          grep -RIlE "TasksScreen|TaskScreen|TaskItem|taskList|tasks" "$DIR/app/src/main" --include="*.kt" | sort | while IFS= read -r FILE; do
+            echo "===== SOURCE: $FILE ====="
+            nl -ba "$FILE" | sed -n '1,700p'
+          done
+          echo "===== TASK MODELS AND PERSISTENCE ====="
+          grep -RInE "data class .*Task|class .*Task|tasks:|mutableStateOf.*task|addTask|updateTask|deleteTask|removeTask|completeTask|toggleTask" "$DIR/app/src/main" --include="*.kt" | head -500 || true
+
+      - name: Add persistent radial wheel to Tasks
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          python3 - "$DIR" <<'PY'
+          import pathlib, sys
+          root = pathlib.Path(sys.argv[1]) / "app/src/main/java/com/agon/app"
+          models = root / "data/Models.kt"
+          coin = root / "data/CoinBank.kt"
+          screen = root / "ui/screens/TasksScreen.kt"
+
+          m = models.read_text()
+          if "data class TaskFolder" not in m:
+              anchor = "@Serializable\ndata class AppState("
+              if anchor not in m: raise SystemExit("AppState declaration not found")
+              m = m.replace(anchor, "@Serializable\ndata class TaskFolder(val id: String, val name: String, val taskIds: List<String> = emptyList())\n\n"+anchor, 1)
+              field = "    val tasks: List<TaskItem> = emptyList(),"
+              if field not in m: raise SystemExit("AppState tasks field not found")
+              m = m.replace(field, field+"\n    val taskFolders: List<TaskFolder> = emptyList(),", 1)
+              models.write_text(m)
+
+          c = coin.read_text()
+          if "fun createTaskFolder(" not in c:
+              anchor = "    fun addTask(type: TaskType,"
+              methods = """    fun createTaskFolder(name: String) {
+              val clean = name.trim()
+              if (clean.isEmpty()) return
+              tx { s -> s.copy(taskFolders = s.taskFolders + TaskFolder(uid(), clean.take(24))) }
+          }
+
+          fun addTaskToFolder(folderId: String, taskId: String, add: Boolean = true) = tx { s ->
+              if (s.tasks.none { it.id == taskId } || s.taskFolders.none { it.id == folderId }) return@tx null
+              s.copy(taskFolders = s.taskFolders.map { folder ->
+                  if (folder.id == folderId) folder.copy(taskIds = if (add) (folder.taskIds - taskId) + taskId else folder.taskIds - taskId)
+                  else folder.copy(taskIds = folder.taskIds - taskId)
+              })
+          }
+
+          fun deleteTaskFolder(folderId: String) = tx { s ->
+              s.copy(taskFolders = s.taskFolders.filterNot { it.id == folderId })
+          }
+
+          """
+              if anchor not in c: raise SystemExit("CoinBank addTask anchor not found")
+              c = c.replace(anchor, methods+anchor, 1)
+              coin.write_text(c)
+
+          t = screen.read_text()
+          if "private fun TaskFoldersWheel(" not in t:
+              imports = [
+                  "import androidx.compose.foundation.Canvas",
+                  "import androidx.compose.material3.Surface",
+                  "import androidx.compose.foundation.gestures.detectTapGestures",
+                  "import androidx.compose.foundation.layout.offset",
+                  "import androidx.compose.ui.input.pointer.pointerInput",
+                  "import androidx.compose.ui.graphics.drawscope.Stroke",
+                  "import androidx.compose.ui.window.Dialog",
+                  "import kotlin.math.atan2",
+                  "import kotlin.math.PI",
+              ]
+              package_line = "package com.agon.app.ui.screens"
+              t = t.replace(package_line, package_line+"\n\n"+"\n".join(x for x in imports if x not in t), 1)
+
+              t = t.replace(
+                  "    var deleting by remember { mutableStateOf<TaskItem?>(null) }",
+                  "    var deleting by remember { mutableStateOf<TaskItem?>(null) }\n    var selectedTaskFolder by remember { mutableStateOf<String?>(null) }\n    var createTaskFolder by remember { mutableStateOf(false) }\n    var folderName by remember { mutableStateOf(\"\") }\n    var addTasksToFolder by remember { mutableStateOf(false) }",
+                  1
+              )
+
+              import re
+              pattern = r'(?ms)^            AnimatedContent\(types\[section\].*?^            }(?=\n        })'
+              match = re.search(pattern, t)
+              if not match: raise SystemExit("Tasks content anchor not found (regex)")
+              new_body = """            Column(Modifier.padding(pad)) {
+                  TaskFoldersWheel(state.taskFolders, selectedTaskFolder, { selectedTaskFolder = it }, { createTaskFolder = true })
+                  AnimatedContent(types[section], transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "section", modifier = Modifier.weight(1f)) { type ->
+                      val assigned = state.taskFolders.flatMap { it.taskIds }.toSet()
+                      val currentFolderIds = state.taskFolders.firstOrNull { it.id == selectedTaskFolder }?.taskIds.orEmpty()
+                      val visibleTasks = if (selectedTaskFolder == null) state.tasks.filter { it.type == type && it.id !in assigned }
+                          else state.tasks.filter { it.type == type && it.id in currentFolderIds }
+                      TaskSection(type, visibleTasks, now, toggle,
+                          onEdit = { editor = EditorState(type, it) }, onDelete = { deleting = it })
+                  }
+              }"""
+              t = t[:match.start()] + new_body + t[match.end():]
+
+              anchor = "    editor?.let { e ->"
+              dialogs = """    if (createTaskFolder) {
+              AlertDialog(
+                  onDismissRequest = { createTaskFolder = false; folderName = "" },
+                  containerColor = Graphite,
+                  title = { Text("Create task section", color = GoldLight) },
+                  text = { OutlinedTextField(value = folderName, onValueChange = { folderName = it }, label = { Text("Section name") }, singleLine = true) },
+                  confirmButton = { TextButton(onClick = { CoinBank.createTaskFolder(folderName); createTaskFolder = false; folderName = "" }) { Text("Create", color = Gold) } },
+                  dismissButton = { TextButton(onClick = { createTaskFolder = false; folderName = "" }) { Text("Cancel", color = Muted) } },
+              )
+          }
+
+          selectedTaskFolder?.let { folderId ->
+              val folder = state.taskFolders.firstOrNull { it.id == folderId }
+              if (folder != null) {
+                  Dialog(onDismissRequest = { selectedTaskFolder = null }) {
+                      LuxCard(Modifier.fillMaxWidth()) {
+                          Row(verticalAlignment = Alignment.CenterVertically) {
+                              GoldText(folder.name, size = 20)
+                              Spacer(Modifier.weight(1f))
+                              IconButton(onClick = { selectedTaskFolder = null }) { Icon(Icons.Default.Close, "Close", tint = Ivory) }
+                          }
+                          Text("${folder.taskIds.size} tasks in this section", color = Muted, fontSize = 12.sp)
+                          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                              TextButton(onClick = { addTasksToFolder = true }) { Icon(Icons.Default.Add, null); Text("Add tasks", color = Gold) }
+                              TextButton(onClick = { CoinBank.deleteTaskFolder(folderId); selectedTaskFolder = null }) { Icon(Icons.Default.Delete, null, tint = Ruby); Text("Delete section", color = Ruby) }
+                          }
+                          val folderTasks = state.tasks.filter { it.id in folder.taskIds }
+                          if (folderTasks.isEmpty()) Text("No tasks yet. Tap Add tasks.", color = Muted, modifier = Modifier.padding(18.dp))
+                          else LazyColumn(Modifier.height(360.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                              items(folderTasks, key = { it.id }) { task ->
+                                  TaskCard(task, now, toggle, { editor = EditorState(task.type, it); selectedTaskFolder = null }, { deleting = it; selectedTaskFolder = null })
+                              }
+                          }
+                      }
+                  }
+              }
+          }
+
+          if (addTasksToFolder && selectedTaskFolder != null) {
+              val folderId = selectedTaskFolder!!
+              val assignedIds = state.taskFolders.flatMap { it.taskIds }.toSet()
+              val candidates = state.tasks.filter { it.id !in assignedIds || it.id in (state.taskFolders.firstOrNull { f -> f.id == folderId }?.taskIds ?: emptyList()) }
+              AlertDialog(
+                  onDismissRequest = { addTasksToFolder = false },
+                  containerColor = Graphite,
+                  title = { Text("Add tasks to section", color = GoldLight) },
+                  text = {
+                      LazyColumn(Modifier.height(320.dp)) {
+                          items(candidates, key = { it.id }) { task ->
+                              Row(Modifier.fillMaxWidth().clickable {
+                                  val inFolder = task.id in (state.taskFolders.firstOrNull { it.id == folderId }?.taskIds ?: emptyList())
+                                  CoinBank.addTaskToFolder(folderId, task.id, !inFolder)
+                              }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                  Text(task.title, color = Ivory, modifier = Modifier.weight(1f))
+                                  val inFolder = task.id in (state.taskFolders.firstOrNull { it.id == folderId }?.taskIds ?: emptyList())
+                                  Icon(if (inFolder) Icons.Default.Check else Icons.Default.Add, null, tint = Gold)
+                              }
+                          }
+                      }
+                  },
+                  confirmButton = { TextButton(onClick = { addTasksToFolder = false }) { Text("Done", color = Gold) } },
+              )
+          }
+
+          """
+              if anchor not in t: raise SystemExit("Task editor insertion anchor not found")
+              t = t.replace(anchor, dialogs+anchor, 1)
+
+              t += """
+
+          @Composable
+          private fun TaskFoldersWheel(
+              folders: List<com.agon.app.data.TaskFolder>,
+              selectedFolderId: String?,
+              onSelect: (String?) -> Unit,
+              onCreate: () -> Unit,
+          ) {
+              Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                  Box(Modifier.size(220.dp), contentAlignment = Alignment.Center) {
+                      Canvas(Modifier.fillMaxSize().pointerInput(folders) {
+                          detectTapGestures { point ->
+                              if (folders.isEmpty()) return@detectTapGestures
+                              val dx = point.x - size.width / 2f
+                              val dy = point.y - size.height / 2f
+                              if (kotlin.math.sqrt(dx*dx + dy*dy) < minOf(size.width, size.height) * .22f) return@detectTapGestures
+                              val angle = (atan2(dy, dx) * 180.0 / PI + 90.0 + 360.0) % 360.0
+                              val index = (angle / (360.0 / folders.size)).toInt().coerceIn(0, folders.lastIndex)
+                              onSelect(folders[index].id)
+                          }
+                      }) {
+                          if (folders.isEmpty()) {
+                              drawCircle(Gold.copy(alpha = .55f), style = Stroke(width = 3.dp.toPx()))
+                          } else {
+                              val sweep = 360f / folders.size
+                              folders.forEachIndexed { index, folder ->
+                                  val start = -90f + index * sweep
+                                  val active = folder.id == selectedFolderId
+                                  val palette = listOf(Color(0xFF34404A), Color(0xFF4A3B2B), Color(0xFF35483F), Color(0xFF40364D))
+                                  val color = if (active) Gold else palette[index % palette.size]
+                                  drawArc(color.copy(alpha = if (active) .42f else .22f), start, sweep - 2f, true)
+                                  drawArc(color.copy(alpha = .75f), start, sweep - 2f, true, style = Stroke(width = 2.dp.toPx()))
+                              }
+                          }
+                      }
+                      folders.forEachIndexed { index, folder ->
+                          val middleAngle = (-90.0 + (index + .5) * (360.0 / folders.size)) * PI / 180.0
+                          Text(
+                              text = folder.name,
+                              color = if (folder.id == selectedFolderId) GoldLight else Ivory,
+                              fontSize = 9.sp,
+                              lineHeight = 10.sp,
+                              maxLines = 2,
+                              textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                              modifier = Modifier
+                                  .offset(
+                                      x = (kotlin.math.cos(middleAngle) * 78.0).dp,
+                                      y = (kotlin.math.sin(middleAngle) * 78.0).dp,
+                                  )
+                                  .size(58.dp, 34.dp)
+                                  .clip(RoundedCornerShape(8.dp))
+                                  .background(Graphite.copy(alpha = .72f))
+                                  .padding(horizontal = 2.dp, vertical = 3.dp)
+                          )
+                      }
+                      Surface(
+                          modifier = Modifier.size(62.dp).clickable(onClick = onCreate),
+                          shape = RoundedCornerShape(50), color = Graphite, shadowElevation = 8.dp,
+                      ) {
+                          Box(contentAlignment = Alignment.Center) {
+                              Icon(Icons.Default.Add, "Create task section", tint = Gold, modifier = Modifier.size(34.dp))
+                          }
+                      }
+                  }
+                  Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                      if (folders.isEmpty()) Text("Tap + to create a task section", color = Muted, fontSize = 11.sp)
+                      else folders.forEach { folder ->
+                          Text(folder.name, color = if (folder.id == selectedFolderId) Gold else Ivory, fontSize = 11.sp,
+                              modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Graphite.copy(alpha = .65f))
+                                  .clickable { onSelect(if (selectedFolderId == folder.id) null else folder.id) }
+                                  .padding(horizontal = 8.dp, vertical = 5.dp), maxLines = 1)
+                      }
+                      if (selectedFolderId != null) Text("All", color = Gold, fontSize = 11.sp, modifier = Modifier.clickable { onSelect(null) }.padding(5.dp))
+                  }
+              }
+          }
+          """
+              screen.write_text(t)
+
+          print("Added persistent task folders and radial Tasks wheel")
+          PY
+
+      - name: Replace Tasks top tabs with task-type radial wheel
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          python3 - "$DIR" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1]) / "app/src/main/java/com/agon/app/ui/screens/TasksScreen.kt"
+          s = p.read_text()
+          start = s.find("                    ScrollableTabRow(")
+          if start < 0:
+              raise SystemExit("Tasks tab strip start not found")
+          # ScrollableTabRow is a trailing-lambda call. Remove through its lambda
+          # close, retaining the surrounding top-bar Column close.
+          marker = "                    }\n                }\n            },"
+          end = s.find(marker, start)
+          if end < 0:
+              raise SystemExit("Tasks tab strip closing structure not found")
+          s = s[:start] + "                    TaskTypeWheel(types = types, selectedIndex = section, onSelect = { section = it })\n" + s[end + len("                    }\n"):]
+          if "private fun TaskTypeWheel(" not in s:
+              s += """
+
+          @Composable
+          private fun TaskTypeWheel(types: List<TaskType>, selectedIndex: Int, onSelect: (Int) -> Unit) {
+              Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                  Box(Modifier.size(236.dp), contentAlignment = Alignment.Center) {
+                      Canvas(Modifier.fillMaxSize().pointerInput(types, selectedIndex) {
+                          detectTapGestures { point ->
+                              if (types.isEmpty()) return@detectTapGestures
+                              val dx = point.x - size.width / 2f
+                              val dy = point.y - size.height / 2f
+                              if (kotlin.math.sqrt(dx * dx + dy * dy) < minOf(size.width, size.height) * .19f) return@detectTapGestures
+                              val angle = (atan2(dy, dx) * 180.0 / PI + 90.0 + 360.0) % 360.0
+                              onSelect((angle / (360.0 / types.size)).toInt().coerceIn(0, types.lastIndex))
+                          }
+                      }) {
+                          val sweep = 360f / types.size
+                          types.forEachIndexed { index, _ ->
+                              val startAngle = -90f + index * sweep
+                              val color = if (index == selectedIndex) Gold else listOf(Color(0xFF34404A), Color(0xFF4A3B2B), Color(0xFF35483F), Color(0xFF40364D))[index % 4]
+                              drawArc(color.copy(alpha = if (index == selectedIndex) .5f else .25f), startAngle, sweep - 2f, true)
+                              drawArc(color.copy(alpha = .85f), startAngle, sweep - 2f, true, style = Stroke(width = 2.dp.toPx()))
+                          }
+                      }
+                      types.forEachIndexed { index, type ->
+                          val angle = (-90.0 + (index + .5) * (360.0 / types.size)) * PI / 180.0
+                          // Correct the six labels whose displayed positions were paired with the wrong branch.
+                          val labelTitle = when (type.title.trim().lowercase()) {
+                              "hourly" -> "yearly"
+                              "yearly" -> "hourly"
+                              "monthly" -> "one-time"
+                              "one-time" -> "monthly"
+                              "weekly" -> "custom"
+                              "custom" -> "weekly"
+                              else -> type.title.trim().lowercase()
+                          }
+                          val displayType = types.firstOrNull { it.title.trim().equals(labelTitle, ignoreCase = true) } ?: type
+                          Text(displayType.title, color = if (index == selectedIndex) GoldLight else Ivory,
+                              fontSize = 10.sp, fontWeight = if (index == selectedIndex) FontWeight.Bold else FontWeight.Medium,
+                              maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                              modifier = Modifier.offset(x = (kotlin.math.cos(angle) * 82.0).dp, y = (kotlin.math.sin(angle) * 82.0).dp)
+                                  .width(68.dp).clip(RoundedCornerShape(8.dp))
+                                  .background(Graphite.copy(alpha = .78f)).padding(horizontal = 2.dp, vertical = 4.dp))
+                      }
+                      Surface(Modifier.size(78.dp), shape = RoundedCornerShape(50), color = Graphite,
+                          border = androidx.compose.foundation.BorderStroke(1.dp, Gold.copy(alpha = .75f)), shadowElevation = 8.dp) {
+                          Box(contentAlignment = Alignment.Center) {
+                              Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                  Text(types[selectedIndex].title, color = GoldLight, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                      textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                  Text("TASKS", color = Muted, fontSize = 8.sp)
+                              }
+                          }
+                      }
+                  }
+              }
+          }
+          """
+          p.write_text(s)
+          print("Task category wheel inserted")
+          PY
+
+      - name: Simplify Tasks wheel and open large task branch panel
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          python3 - "$DIR" <<'PY'
+          import pathlib, re, sys
+          p = pathlib.Path(sys.argv[1]) / "app/src/main/java/com/agon/app/ui/screens/TasksScreen.kt"
+          s = p.read_text()
+
+          # Remove the secondary wheel for user-created task folders.
+          s = re.sub(r"(?m)^\s*TaskFoldersWheel\(state\.taskFolders, selectedTaskFolder, \{ selectedTaskFolder = it \}, \{ createTaskFolder = true \}\)\s*\n", "", s, count=1)
+          for line in [
+              "    var createTaskFolder by remember { mutableStateOf(false) }\n",
+              "    var folderName by remember { mutableStateOf(\"\") }\n",
+              "    var addTasksToFolder by remember { mutableStateOf(false) }\n",
+          ]:
+              s = s.replace(line, "", 1)
+
+          # A category tap opens its own large panel instead of merely switching
+          # the list underneath the wheel.
+          state_anchor = "    var deleting by remember { mutableStateOf<TaskItem?>(null) }"
+          if state_anchor not in s:
+              raise SystemExit("Tasks state anchor missing")
+          s = s.replace(state_anchor, state_anchor + "\n    var openedTaskType by remember { mutableStateOf<TaskType?>(null) }", 1)
+
+          s = s.replace(
+              "TaskTypeWheel(types = types, selectedIndex = section, onSelect = { section = it })",
+              "TaskTypeWheel(types = types, selectedIndex = section, onSelect = { section = it; openedTaskType = types[it] })",
+              1
+          )
+
+          # Remove the always-visible add-task floating button. Adding is only
+          # available inside the selected branch panel.
+          fab = re.compile(r"(?ms)^\s*floatingActionButton = \{.*?^\s*\},\n(?=\s*\) \{ pad ->)")
+          s, n = fab.subn("", s, count=1)
+          if n != 1:
+              raise SystemExit("Tasks floating action button block not found")
+
+          # Remove the entire Scaffold content column so no tasks are rendered
+          # underneath the wheel. Tasks remain available only in openedTaskType's dialog.
+          anchor = "Column(Modifier.padding(pad)) {"
+          start = s.find(anchor)
+          if start < 0:
+              raise SystemExit("Could not locate the Tasks content column beneath the wheel")
+          brace = s.find("{", start)
+          depth = 0
+          end = -1
+          for pos in range(brace, len(s)):
+              if s[pos] == "{":
+                  depth += 1
+              elif s[pos] == "}":
+                  depth -= 1
+                  if depth == 0:
+                      end = pos + 1
+                      break
+          if end < 0:
+              raise SystemExit("Could not find the end of the Tasks content column")
+          empty_content = """Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) {
+              Text("اختر فرعاً من العجلة لعرض مهامه", color = Muted, fontSize = 14.sp)
+          }"""
+          s = s[:start] + empty_content + s[end:]
+
+          # Delete the old folder dialogs; keep the normal task editor and delete confirmation.
+          folder_dialog_start = s.find("    if (createTaskFolder) {")
+          editor_anchor = s.find("    editor?.let { e ->")
+          if folder_dialog_start >= 0:
+              if editor_anchor < folder_dialog_start:
+                  raise SystemExit("Task editor appears before obsolete folder dialogs")
+              s = s[:folder_dialog_start] + s[editor_anchor:]
+
+          # Insert a large branch panel with Close and Add Tasks controls.
+          panel_anchor = "    editor?.let { e ->"
+          panel = """
+              openedTaskType?.let { type ->
+                  Dialog(onDismissRequest = { openedTaskType = null }) {
+                      LuxCard(Modifier.fillMaxWidth().height(620.dp)) {
+                          Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                              Column(Modifier.weight(1f)) {
+                                  GoldText(type.title, size = 22)
+                              }
+                              TextButton(onClick = { openedTaskType = null }) {
+                                  Icon(Icons.Default.Close, "Close", tint = Ivory)
+                                  Text("Close", color = Ivory)
+                              }
+                          }
+                          Box(Modifier.weight(1f).fillMaxWidth()) {
+                              TaskSection(
+                                  type, state.tasks.filter { it.type == type }, now, toggle,
+                                  onEdit = { editor = EditorState(type, it); openedTaskType = null },
+                                  onDelete = { deleting = it; openedTaskType = null },
+                              )
+                          }
+                          Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                              TextButton(onClick = { openedTaskType = null }, modifier = Modifier.weight(1f)) {
+                                  Text("Close", color = Muted)
+                              }
+                              androidx.compose.material3.Button(
+                                  onClick = { editor = EditorState(type, null); openedTaskType = null },
+                                  modifier = Modifier.weight(1f),
+                                  colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Onyx),
+                              ) {
+                                  Icon(Icons.Default.Add, null)
+                                  Text("Add ${type.title} Task", fontWeight = FontWeight.Bold)
+                              }
+                          }
+                      }
+                  }
+              }
+
+          """
+          if panel_anchor not in s:
+              raise SystemExit("Task editor insertion point missing")
+          s = s.replace(panel_anchor, panel + panel_anchor, 1)
+
+          # Keep empty-state instructions and branch panel labels identical to the wheel section title.
+          # Make the TaskSection heading exactly match the selected wheel branch name.
+          s, heading_count = re.subn(r'GoldText\("\$\{type\.title\} tasks", size = ([^)]+)\)', r'GoldText(type.title, size = \1)', s)
+          print("Aligned TaskSection branch heading:", heading_count)
+          s = s.replace(
+              'Text("Tap “New ${type.title}” — each completion earns 1 Coin.", color = Muted, fontSize = 13.sp)',
+              'Text("Tap “Add ${type.title} Task” — each completion earns 1 Coin.", color = Muted, fontSize = 13.sp)'
+          )
+
+          # Enlarge the main radial wheel.
+          s = s.replace("Box(Modifier.size(236.dp), contentAlignment = Alignment.Center)", "Box(Modifier.size(292.dp), contentAlignment = Alignment.Center)", 1)
+          s = s.replace("kotlin.math.cos(angle) * 82.0", "kotlin.math.cos(angle) * 104.0", 1)
+          s = s.replace("kotlin.math.sin(angle) * 82.0", "kotlin.math.sin(angle) * 104.0", 1)
+          s = s.replace("fontSize = 10.sp, fontWeight =", "fontSize = 12.sp, fontWeight =", 1)
+          s = s.replace(".width(68.dp).clip(RoundedCornerShape(8.dp))", ".width(82.dp).clip(RoundedCornerShape(8.dp))", 1)
+
+          p.write_text(s)
+          print("Removed lower task-folder wheel, enlarged category wheel, and added large branch panel")
+          PY
+
+      - name: Build Android APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          cd "$DIR"
+          ./gradlew clean assembleDebug --no-daemon --stacktrace
+
+      - name: Collect APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          mkdir -p output
+          find "$DIR" -type f -path "*/build/outputs/apk/debug/*.apk" -exec cp {} output/ \;
+          if ! find output -name "*.apk" -print -quit | grep -q .; then
+            echo "ERROR: APK not generated"
+            exit 1
+          fi
+          ls -lh output/
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Meferes-Coins-APK
+          path: output/*.apk
+          if-no-files-found: error
+          retention-days: 14
+, s)
               if call_match is None:
-                  raise SystemExit("FolderWheel onAddApps callback not found")
+                  raise SystemExit("FolderWheel onAddApps callback not found; inspect FolderWheel invocation")
               indent = call_match.group(1)
               callback = "\n" + indent + "onToggleFolderLock = { folderId, locked ->\n" + indent + "    if (locked && !CoinBank.hasHiddenPin()) showMissingPinNotice = true\n" + indent + "    else CoinBank.setFolderLocked(folderId, locked)\n" + indent + "},"
               s = s[:call_match.start(2)] + callback + "\n" + s[call_match.start(2):]
