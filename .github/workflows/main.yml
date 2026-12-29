@@ -192,7 +192,29 @@ jobs:
 
           ./gradlew --version
 
-      # 10. Inspect Kotlin source before build
+      # 10. Repair radial app drawer Kotlin syntax
+      - name: Repair radial app drawer Kotlin source
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          FILE=$(find "$DIR" -type f -name "AppDrawerScreen.kt" -print -quit)
+          test -n "$FILE"
+          python3 - "$FILE" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          s = s.replace('size.minDimension', 'minOf(size.width, size.height)')
+          old = '        })\\n        Surface('
+          new = '        }\\n        Surface('
+          if old not in s:
+              raise SystemExit('Expected Canvas closing syntax was not found; refusing unsafe edit')
+          s = s.replace(old, new, 1)
+          p.write_text(s)
+          print('Repaired:', p)
+          PY
+
+      # 11. Inspect Kotlin source before build
       - name: Inspect AppDrawerScreen Kotlin source
         shell: bash
         run: |
