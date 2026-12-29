@@ -139,10 +139,10 @@ jobs:
           if call_anchor not in s:
               raise SystemExit("Could not locate FolderWheel call")
           s = s.replace(call_anchor, call_anchor + chr(10) + "                selectedApps = if (selectedFolderId == null) emptyList() else visible," + chr(10) + "                onLaunchApp = onLaunch,", 1)
-          grid_anchor = "                    visible.isEmpty() ->"
+          grid_anchor = "visible.isEmpty() ->"
           if grid_anchor not in s:
               raise SystemExit("Could not locate outside app grid branch")
-          s = s.replace(grid_anchor, "                    selectedFolder != null -> Spacer(Modifier.height(8.dp))" + chr(10) + grid_anchor, 1)
+          s = s.replace(grid_anchor, "selectedFolder != null -> Spacer(Modifier.height(8.dp))" + chr(10) + "                " + grid_anchor, 1)
           needle = "@Composable" + chr(10) + "private fun FolderWheel("
           if needle not in s:
               raise SystemExit("Could not locate FolderWheel declaration")
