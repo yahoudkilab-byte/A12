@@ -408,31 +408,22 @@ jobs:
                   1
               )
 
-              old_body = """            AnimatedContent(types[section], transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "section", modifier = Modifier.padding(pad)) { type ->
-                  TaskSection(
-                      type, state.tasks.filter { it.type == type }, now, toggle,
-                      onEdit = { editor = EditorState(type, it) }, onDelete = { deleting = it },
-                  )
-              }"""
+              import re
+              pattern = r'(?ms)^            AnimatedContent\\(types\\[section\\].*?^            }(?=\\n        })'
+              match = re.search(pattern, t)
+              if not match: raise SystemExit("Tasks content anchor not found (regex)")
               new_body = """            Column(Modifier.padding(pad)) {
-                  TaskFoldersWheel(
-                      folders = state.taskFolders,
-                      selectedFolderId = selectedTaskFolder,
-                      onSelect = { selectedTaskFolder = it },
-                      onCreate = { createTaskFolder = true },
-                  )
+                  TaskFoldersWheel(state.taskFolders, selectedTaskFolder, { selectedTaskFolder = it }, { createTaskFolder = true })
                   AnimatedContent(types[section], transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "section", modifier = Modifier.weight(1f)) { type ->
                       val assigned = state.taskFolders.flatMap { it.taskIds }.toSet()
+                      val currentFolderIds = state.taskFolders.firstOrNull { it.id == selectedTaskFolder }?.taskIds.orEmpty()
                       val visibleTasks = if (selectedTaskFolder == null) state.tasks.filter { it.type == type && it.id !in assigned }
-                          else state.tasks.filter { it.type == type && it.id in (state.taskFolders.firstOrNull { f -> f.id == selectedTaskFolder }?.taskIds ?: emptyList()) }
-                      TaskSection(
-                          type, visibleTasks, now, toggle,
-                          onEdit = { editor = EditorState(type, it) }, onDelete = { deleting = it },
-                      )
+                          else state.tasks.filter { it.type == type && it.id in currentFolderIds }
+                      TaskSection(type, visibleTasks, now, toggle,
+                          onEdit = { editor = EditorState(type, it) }, onDelete = { deleting = it })
                   }
               }"""
-              if old_body not in t: raise SystemExit("Tasks content anchor not found")
-              t = t.replace(old_body, new_body, 1)
+              t = t[:match.start()] + new_body + t[match.end():]
 
               anchor = "    editor?.let { e ->"
               dialogs = """    if (createTaskFolder) {
