@@ -611,7 +611,19 @@ jobs:
                               val dy = point.y - size.height / 2f
                               if (kotlin.math.sqrt(dx * dx + dy * dy) < minOf(size.width, size.height) * .19f) return@detectTapGestures
                               val angle = (atan2(dy, dx) * 180.0 / PI + 90.0 + 360.0) % 360.0
-                              onSelect((angle / (360.0 / types.size)).toInt().coerceIn(0, types.lastIndex))
+                              val hitIndex = (angle / (360.0 / types.size)).toInt().coerceIn(0, types.lastIndex)
+                              val hitTitle = types[hitIndex].title.trim().lowercase()
+                              val targetTitle = when (hitTitle) {
+                                  "hourly" -> "yearly"
+                                  "yearly" -> "hourly"
+                                  "monthly" -> "one-time"
+                                  "one-time" -> "monthly"
+                                  "weekly" -> "custom"
+                                  "custom" -> "weekly"
+                                  else -> hitTitle
+                              }
+                              val targetIndex = types.indexOfFirst { it.title.trim().equals(targetTitle, ignoreCase = true) }
+                              onSelect(if (targetIndex >= 0) targetIndex else hitIndex)
                           }
                       }) {
                           val sweep = 360f / types.size
@@ -624,22 +636,11 @@ jobs:
                       }
                       types.forEachIndexed { index, type ->
                           val angle = (-90.0 + (index + .5) * (360.0 / types.size)) * PI / 180.0
-                          // Correct the six labels whose displayed positions were paired with the wrong branch.
-                          val labelTitle = when (type.title.trim().lowercase()) {
-                              "hourly" -> "yearly"
-                              "yearly" -> "hourly"
-                              "monthly" -> "one-time"
-                              "one-time" -> "monthly"
-                              "weekly" -> "custom"
-                              "custom" -> "weekly"
-                              else -> type.title.trim().lowercase()
-                          }
-                          val displayType = types.firstOrNull { it.title.trim().equals(labelTitle, ignoreCase = true) } ?: type
-                          Text(displayType.title, color = if (index == selectedIndex) GoldLight else Ivory,
+                          Text(type.title, color = if (index == selectedIndex) GoldLight else Ivory,
                               fontSize = 10.sp, fontWeight = if (index == selectedIndex) FontWeight.Bold else FontWeight.Medium,
                               maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                              modifier = Modifier.offset(x = (kotlin.math.cos(angle) * 82.0).dp, y = (kotlin.math.sin(angle) * 82.0).dp)
-                                  .width(68.dp).clip(RoundedCornerShape(8.dp))
+                              modifier = Modifier.offset(x = (kotlin.math.cos(angle) * 104.0).dp, y = (kotlin.math.sin(angle) * 104.0).dp)
+                                  .width(82.dp).clip(RoundedCornerShape(8.dp))
                                   .background(Graphite.copy(alpha = .78f)).padding(horizontal = 2.dp, vertical = 4.dp))
                       }
                       Surface(Modifier.size(78.dp), shape = RoundedCornerShape(50), color = Graphite,
