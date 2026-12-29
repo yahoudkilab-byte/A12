@@ -255,10 +255,10 @@ jobs:
           if signature_anchor not in s:
               raise SystemExit("Could not locate FolderWheel callback signature")
           s = s.replace(signature_anchor, signature_anchor + chr(10) + "    onLongPressApp: (AppEntry) -> Unit,", 1)
-          cell_anchor = "                                  AppIconCell(app, onClick = { onLaunchApp(app) }, onLongClick = {})"
-          if cell_anchor not in s:
+          cell_pattern = r"(?m)^(\\s*)AppIconCell\\(app, onClick = \\{ onLaunchApp\\(app\\) \\}, onLongClick = \\{\\}\\)"
+          s, cell_count = re.subn(cell_pattern, r"\\1AppIconCell(app, onClick = { onLaunchApp(app) }, onLongClick = { if (enabled) onLongPressApp(app) })", s, count=1)
+          if cell_count != 1:
               raise SystemExit("Could not locate radial app icon")
-          s = s.replace(cell_anchor, "                                  AppIconCell(app, onClick = { onLaunchApp(app) }, onLongClick = { if (enabled) onLongPressApp(app) })", 1)
           dialog_anchor = "    nameDialog?.let { (id, initial) ->"
           if dialog_anchor not in s:
               raise SystemExit("Could not locate folder name dialog")
