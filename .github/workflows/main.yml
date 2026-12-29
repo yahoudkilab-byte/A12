@@ -497,8 +497,7 @@ jobs:
           find "$DIR/app/src/main" -type f -name "*.kt" -print | sort
           echo "===== TASK SCREEN CANDIDATES ====="
           grep -RIlE "TasksScreen|TaskScreen|TaskItem|taskList|tasks" "$DIR/app/src/main" --include="*.kt" | sort | while IFS= read -r FILE; do
-            echo "===== SOURCE: $FILE ====="
-            nl -ba "$FILE" | sed -n '1,700p'
+            echo "===== SOURCE: $FILE ====="            nl -ba "$FILE" | sed -n '1,700p'
           done
           echo "===== TASK MODELS AND PERSISTENCE ====="
           grep -RInE "data class .*Task|class .*Task|tasks:|mutableStateOf.*task|addTask|updateTask|deleteTask|removeTask|completeTask|toggleTask" "$DIR/app/src/main" --include="*.kt" | head -500 || true
@@ -997,8 +996,7 @@ jobs:
           for p in files:
               lines = p.read_text(errors="ignore").splitlines()
               hits = [i for i,line in enumerate(lines) if terms.search(line)]
-              if not hits: continue
-              print("\\n===== FILE:", p.relative_to(root), "=====")
+              if not hits: continue              print("\\n===== FILE:", p.relative_to(root), "=====")
               shown = set()
               for i in hits:
                   for j in range(max(0,i-5), min(len(lines),i+9)):
@@ -1497,8 +1495,7 @@ jobs:
               m = m.replace(anchor, anchor + additions, 1)
               models.write_text(m)
 
-          c = coin.read_text()
-          old_unlock = '''    fun monsterUnlock(now: Long = System.currentTimeMillis()) = tx { s ->
+          c = coin.read_text()          old_unlock = '''    fun monsterUnlock(now: Long = System.currentTimeMillis()) = tx { s ->
                   val rested = s.monsterRestSince > 0L && now - s.monsterRestSince >= MONSTER_REST_MS
                   val base = if (rested) s.copy(
                       monsterActiveMs = 0L, monsterChargedMinutes = 0,
@@ -1528,7 +1525,7 @@ jobs:
                       val active = s.monsterActiveMs'''
           if old_update in c:
               c = c.replace(old_update, new_update, 1)
-          elif "s.monsterRestUntil > now) return@tx null" not in c:
+          elif "s.monsterPaidUntil > now" not in c:
               raise SystemExit("Could not locate monster update guard")
 
           if "fun startMonsterRest(" not in c:
