@@ -356,6 +356,7 @@ jobs:
           state_add = """    var folderPinDialog by remember { mutableStateOf(false) }
               var folderPin by remember { mutableStateOf("") }
               var pendingFolderId by remember { mutableStateOf<String?>(null) }
+              var pendingFolderApp by remember { mutableStateOf<AppEntry?>(null) }
               var pendingFolderAction by remember { mutableStateOf("open") }
               var showFolderPinNotice by remember { mutableStateOf(false) }"""
           if "var folderPinDialog" not in s:
@@ -380,6 +381,22 @@ jobs:
           elif "pendingFolderAction = \"open\"" not in s:
               raise SystemExit("FolderWheel onSelect callback missing")
 
+          launch_anchor = "                onLaunchApp = onLaunch,"
+          if launch_anchor not in s:
+              raise SystemExit("FolderWheel launch callback missing")
+          s = s.replace(launch_anchor, """                onLaunchApp = { app ->
+                      val folderId = selectedFolderId
+                      if (folderId != null && folderId in state.lockedFolderIds) {
+                          pendingFolderId = folderId
+                          pendingFolderApp = app
+                          pendingFolderAction = "launch"
+                          folderPin = ""
+                          folderPinDialog = true
+                      } else {
+                          onLaunch(app)
+                      }
+                  },""", 1)
+
           call_anchor = "                folders = state.folders,"
           if "lockedFolderIds = state.lockedFolderIds.toSet()" not in s:
               if call_anchor not in s:
@@ -388,7 +405,7 @@ jobs:
 
           dialog_anchor = "    nameDialog?.let { (id, initial) ->"
           dialogs = """    if (folderPinDialog) AlertDialog(
-              onDismissRequest = { folderPinDialog = false; folderPin = ""; pendingFolderId = null },
+              onDismissRequest = { folderPinDialog = false; folderPin = ""; pendingFolderId = null; pendingFolderApp = null },
               containerColor = Graphite,
               title = { Text("Hidden Apps PIN", color = Gold) },
               text = {
@@ -403,18 +420,26 @@ jobs:
                   TextButton(onClick = {
                       val id = pendingFolderId
                       if (id != null && CoinBank.verifyHiddenPin(folderPin)) {
-                          if (pendingFolderAction == "unlock") CoinBank.setFolderLocked(id, false)
-                          selectedFolderId = id
+                          if (pendingFolderAction == "unlock") {
+                              CoinBank.setFolderLocked(id, false)
+                              selectedFolderId = id
+                          } else if (pendingFolderAction == "launch") {
+                              pendingFolderApp?.let(onLaunch)
+                              selectedFolderId = id
+                          } else {
+                              selectedFolderId = id
+                          }
                           folderPinDialog = false
                           folderPin = ""
                           pendingFolderId = null
+                          pendingFolderApp = null
                       } else {
                           folderPin = ""
                       }
                   }) { Text("Unlock", color = Gold) }
               },
               dismissButton = {
-                  TextButton(onClick = { folderPinDialog = false; folderPin = ""; pendingFolderId = null }) {
+                  TextButton(onClick = { folderPinDialog = false; folderPin = ""; pendingFolderId = null; pendingFolderApp = null }) {
                       Text("Cancel", color = Ivory)
                   }
               },
