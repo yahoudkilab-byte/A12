@@ -192,7 +192,21 @@ jobs:
 
           ./gradlew --version
 
-      # 10. Build APK
+      # 10. Inspect Kotlin source before build
+      - name: Inspect AppDrawerScreen Kotlin source
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          FILE=$(find "$DIR" -type f -name "AppDrawerScreen.kt" -print -quit)
+          if [ -z "$FILE" ]; then
+            echo "AppDrawerScreen.kt not found"
+            exit 1
+          fi
+          echo "SOURCE_FILE=$FILE"
+          nl -ba "$FILE" | sed -n '325,375p'
+
+      # 11. Build APK
       - name: Build Android APK
         shell: bash
         run: |
