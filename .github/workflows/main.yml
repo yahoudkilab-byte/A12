@@ -339,6 +339,233 @@ jobs:
           echo "===== TASK MODELS AND PERSISTENCE ====="
           grep -RInE "data class .*Task|class .*Task|tasks:|mutableStateOf.*task|addTask|updateTask|deleteTask|removeTask|completeTask|toggleTask" "$DIR/app/src/main" --include="*.kt" | head -500 || true
 
+      - name: Add persistent radial wheel to Tasks
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          python3 - "$DIR" <<'PY'
+          import pathlib, sys
+          root = pathlib.Path(sys.argv[1]) / "app/src/main/java/com/agon/app"
+          models = root / "data/Models.kt"
+          coin = root / "data/CoinBank.kt"
+          screen = root / "ui/screens/TasksScreen.kt"
+
+          m = models.read_text()
+          if "data class TaskFolder" not in m:
+              anchor = "@Serializable\ndata class AppState("
+              if anchor not in m: raise SystemExit("AppState declaration not found")
+              m = m.replace(anchor, "@Serializable\ndata class TaskFolder(val id: String, val name: String, val taskIds: List<String> = emptyList())\n\n"+anchor, 1)
+              field = "    val tasks: List<TaskItem> = emptyList(),"
+              if field not in m: raise SystemExit("AppState tasks field not found")
+              m = m.replace(field, field+"\n    val taskFolders: List<TaskFolder> = emptyList(),", 1)
+              models.write_text(m)
+
+          c = coin.read_text()
+          if "fun createTaskFolder(" not in c:
+              anchor = "    fun addTask(type: TaskType,"
+              methods = """    fun createTaskFolder(name: String) {
+              val clean = name.trim()
+              if (clean.isEmpty()) return
+              tx { s -> s.copy(taskFolders = s.taskFolders + TaskFolder(uid(), clean.take(24))) }
+          }
+
+          fun addTaskToFolder(folderId: String, taskId: String, add: Boolean = true) = tx { s ->
+              if (s.tasks.none { it.id == taskId } || s.taskFolders.none { it.id == folderId }) return@tx null
+              s.copy(taskFolders = s.taskFolders.map { folder ->
+                  if (folder.id == folderId) folder.copy(taskIds = if (add) (folder.taskIds - taskId) + taskId else folder.taskIds - taskId)
+                  else folder.copy(taskIds = folder.taskIds - taskId)
+              })
+          }
+
+          fun deleteTaskFolder(folderId: String) = tx { s ->
+              s.copy(taskFolders = s.taskFolders.filterNot { it.id == folderId })
+          }
+
+          """
+              if anchor not in c: raise SystemExit("CoinBank addTask anchor not found")
+              c = c.replace(anchor, methods+anchor, 1)
+              coin.write_text(c)
+
+          t = screen.read_text()
+          if "private fun TaskFoldersWheel(" not in t:
+              imports = [
+                  "import androidx.compose.foundation.Canvas",
+                  "import androidx.compose.foundation.gestures.detectTapGestures",
+                  "import androidx.compose.foundation.layout.offset",
+                  "import androidx.compose.ui.input.pointer.pointerInput",
+                  "import androidx.compose.ui.graphics.drawscope.Stroke",
+                  "import androidx.compose.ui.window.Dialog",
+                  "import kotlin.math.atan2",
+                  "import kotlin.math.PI",
+              ]
+              package_line = "package com.agon.app.ui.screens"
+              t = t.replace(package_line, package_line+"\n\n"+"\n".join(x for x in imports if x not in t), 1)
+
+              t = t.replace(
+                  "    var deleting by remember { mutableStateOf<TaskItem?>(null) }",
+                  "    var deleting by remember { mutableStateOf<TaskItem?>(null) }\n    var selectedTaskFolder by remember { mutableStateOf<String?>(null) }\n    var createTaskFolder by remember { mutableStateOf(false) }\n    var folderName by remember { mutableStateOf(\"\") }\n    var addTasksToFolder by remember { mutableStateOf(false) }",
+                  1
+              )
+
+              old_body = """            AnimatedContent(types[section], transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "section", modifier = Modifier.padding(pad)) { type ->
+                  TaskSection(
+                      type, state.tasks.filter { it.type == type }, now, toggle,
+                      onEdit = { editor = EditorState(type, it) }, onDelete = { deleting = it },
+                  )
+              }"""
+              new_body = """            Column(Modifier.padding(pad)) {
+                  TaskFoldersWheel(
+                      folders = state.taskFolders,
+                      selectedFolderId = selectedTaskFolder,
+                      onSelect = { selectedTaskFolder = it },
+                      onCreate = { createTaskFolder = true },
+                  )
+                  AnimatedContent(types[section], transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "section", modifier = Modifier.weight(1f)) { type ->
+                      val assigned = state.taskFolders.flatMap { it.taskIds }.toSet()
+                      val visibleTasks = if (selectedTaskFolder == null) state.tasks.filter { it.type == type && it.id !in assigned }
+                          else state.tasks.filter { it.type == type && it.id in (state.taskFolders.firstOrNull { f -> f.id == selectedTaskFolder }?.taskIds ?: emptyList()) }
+                      TaskSection(
+                          type, visibleTasks, now, toggle,
+                          onEdit = { editor = EditorState(type, it) }, onDelete = { deleting = it },
+                      )
+                  }
+              }"""
+              if old_body not in t: raise SystemExit("Tasks content anchor not found")
+              t = t.replace(old_body, new_body, 1)
+
+              anchor = "    editor?.let { e ->"
+              dialogs = """    if (createTaskFolder) {
+              AlertDialog(
+                  onDismissRequest = { createTaskFolder = false; folderName = "" },
+                  containerColor = Graphite,
+                  title = { Text("Create task section", color = GoldLight) },
+                  text = { OutlinedTextField(value = folderName, onValueChange = { folderName = it }, label = { Text("Section name") }, singleLine = true) },
+                  confirmButton = { TextButton(onClick = { CoinBank.createTaskFolder(folderName); createTaskFolder = false; folderName = "" }) { Text("Create", color = Gold) } },
+                  dismissButton = { TextButton(onClick = { createTaskFolder = false; folderName = "" }) { Text("Cancel", color = Muted) } },
+              )
+          }
+
+          selectedTaskFolder?.let { folderId ->
+              val folder = state.taskFolders.firstOrNull { it.id == folderId }
+              if (folder != null) {
+                  Dialog(onDismissRequest = { selectedTaskFolder = null }) {
+                      LuxCard(Modifier.fillMaxWidth()) {
+                          Row(verticalAlignment = Alignment.CenterVertically) {
+                              GoldText(folder.name, size = 20)
+                              Spacer(Modifier.weight(1f))
+                              IconButton(onClick = { selectedTaskFolder = null }) { Icon(Icons.Default.Close, "Close", tint = Ivory) }
+                          }
+                          Text("${folder.taskIds.size} tasks in this section", color = Muted, fontSize = 12.sp)
+                          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                              TextButton(onClick = { addTasksToFolder = true }) { Icon(Icons.Default.Add, null); Text("Add tasks", color = Gold) }
+                              TextButton(onClick = { CoinBank.deleteTaskFolder(folderId); selectedTaskFolder = null }) { Icon(Icons.Default.Delete, null, tint = Ruby); Text("Delete section", color = Ruby) }
+                          }
+                          val folderTasks = state.tasks.filter { it.id in folder.taskIds }
+                          if (folderTasks.isEmpty()) Text("No tasks yet. Tap Add tasks.", color = Muted, modifier = Modifier.padding(18.dp))
+                          else LazyColumn(Modifier.height(360.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                              items(folderTasks, key = { it.id }) { task ->
+                                  TaskCard(task, now, toggle, { editor = EditorState(task.type, it); selectedTaskFolder = null }, { deleting = it; selectedTaskFolder = null })
+                              }
+                          }
+                      }
+                  }
+              }
+          }
+
+          if (addTasksToFolder && selectedTaskFolder != null) {
+              val folderId = selectedTaskFolder!!
+              val assignedIds = state.taskFolders.flatMap { it.taskIds }.toSet()
+              val candidates = state.tasks.filter { it.id !in assignedIds || it.id in (state.taskFolders.firstOrNull { f -> f.id == folderId }?.taskIds ?: emptyList()) }
+              AlertDialog(
+                  onDismissRequest = { addTasksToFolder = false },
+                  containerColor = Graphite,
+                  title = { Text("Add tasks to section", color = GoldLight) },
+                  text = {
+                      LazyColumn(Modifier.height(320.dp)) {
+                          items(candidates, key = { it.id }) { task ->
+                              Row(Modifier.fillMaxWidth().clickable {
+                                  val inFolder = task.id in (state.taskFolders.firstOrNull { it.id == folderId }?.taskIds ?: emptyList())
+                                  CoinBank.addTaskToFolder(folderId, task.id, !inFolder)
+                              }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                  Text(task.title, color = Ivory, modifier = Modifier.weight(1f))
+                                  val inFolder = task.id in (state.taskFolders.firstOrNull { it.id == folderId }?.taskIds ?: emptyList())
+                                  Icon(if (inFolder) Icons.Default.Check else Icons.Default.Add, null, tint = Gold)
+                              }
+                          }
+                      }
+                  },
+                  confirmButton = { TextButton(onClick = { addTasksToFolder = false }) { Text("Done", color = Gold) } },
+              )
+          }
+
+          """
+              if anchor not in t: raise SystemExit("Task editor insertion anchor not found")
+              t = t.replace(anchor, dialogs+anchor, 1)
+
+              t += """
+
+          @Composable
+          private fun TaskFoldersWheel(
+              folders: List<com.agon.app.data.TaskFolder>,
+              selectedFolderId: String?,
+              onSelect: (String?) -> Unit,
+              onCreate: () -> Unit,
+          ) {
+              Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                  Box(Modifier.size(188.dp), contentAlignment = Alignment.Center) {
+                      Canvas(Modifier.fillMaxSize().pointerInput(folders) {
+                          detectTapGestures { point ->
+                              if (folders.isEmpty()) return@detectTapGestures
+                              val dx = point.x - size.width / 2f
+                              val dy = point.y - size.height / 2f
+                              if (kotlin.math.sqrt(dx*dx + dy*dy) < size.minDimension * .22f) return@detectTapGestures
+                              val angle = (atan2(dy, dx) * 180.0 / PI + 90.0 + 360.0) % 360.0
+                              val index = (angle / (360.0 / folders.size)).toInt().coerceIn(0, folders.lastIndex)
+                              onSelect(folders[index].id)
+                          }
+                      }) {
+                          if (folders.isEmpty()) {
+                              drawCircle(Gold.copy(alpha = .55f), style = Stroke(width = 3.dp.toPx()))
+                          } else {
+                              val sweep = 360f / folders.size
+                              folders.forEachIndexed { index, folder ->
+                                  val start = -90f + index * sweep
+                                  val active = folder.id == selectedFolderId
+                                  val palette = listOf(Color(0xFF34404A), Color(0xFF4A3B2B), Color(0xFF35483F), Color(0xFF40364D))
+                                  val color = if (active) Gold else palette[index % palette.size]
+                                  drawArc(color.copy(alpha = if (active) .42f else .22f), start, sweep - 2f, true)
+                                  drawArc(color.copy(alpha = .75f), start, sweep - 2f, true, style = Stroke(width = 2.dp.toPx()))
+                              }
+                          }
+                      }
+                      Surface(
+                          modifier = Modifier.size(62.dp).clickable(onClick = onCreate),
+                          shape = RoundedCornerShape(50), color = Graphite, shadowElevation = 8.dp,
+                      ) {
+                          Box(contentAlignment = Alignment.Center) {
+                              Icon(Icons.Default.Add, "Create task section", tint = Gold, modifier = Modifier.size(34.dp))
+                          }
+                      }
+                  }
+                  Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                      if (folders.isEmpty()) Text("Tap + to create a task section", color = Muted, fontSize = 11.sp)
+                      else folders.forEach { folder ->
+                          Text(folder.name, color = if (folder.id == selectedFolderId) Gold else Ivory, fontSize = 11.sp,
+                              modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Graphite.copy(alpha = .65f))
+                                  .clickable { onSelect(if (selectedFolderId == folder.id) null else folder.id) }
+                                  .padding(horizontal = 8.dp, vertical = 5.dp), maxLines = 1)
+                      }
+                      if (selectedFolderId != null) Text("All", color = Gold, fontSize = 11.sp, modifier = Modifier.clickable { onSelect(null) }.padding(5.dp))
+                  }
+              }
+          }
+          """
+              screen.write_text(t)
+
+          print("Added persistent task folders and radial Tasks wheel")
+          PY
+
       - name: Build Android APK
         shell: bash
         run: |
