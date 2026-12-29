@@ -309,6 +309,12 @@ jobs:
           nl -ba "$FILE" | sed -n '1,520p'
           echo "===== RELATED APP/FOLDER REFERENCES ====="
           grep -RInE "folder|folders|installedApps|appList|apps.filter|LauncherApps|queryIntentActivities|ApplicationInfo" "$DIR/app/src/main" --include='*.kt' | head -300 || true
+          echo "===== PIN/HIDE API DEFINITIONS ====="
+          grep -nEi "fun .*hide|fun .*pin|hiddenFromLauncher|pinnedPackages|togglePinned|setAppHidden|pinApp|hideApp" "$DIR/app/src/main/java/com/agon/app/data/CoinBank.kt" "$DIR/app/src/main/java/com/agon/app/data/Models.kt" || true
+          echo "===== APP ICON CELL SOURCE ====="
+          find "$DIR/app/src/main" -type f -name "AppIconCell.kt" -exec sh -c 'echo "FILE: $1"; nl -ba "$1" | sed -n "1,180p"' _ {} \;
+          echo "===== EXISTING APP ACTION SHEET ====="
+          nl -ba "$DIR/app/src/main/java/com/agon/app/ui/screens/AppSheets.kt" | sed -n '1,150p'
 
       - name: Build Android APK
         shell: bash
