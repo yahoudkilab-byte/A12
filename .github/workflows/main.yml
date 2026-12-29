@@ -214,21 +214,42 @@ jobs:
                               Icon(Icons.Default.Add, "Create folder", tint = Gold, modifier = Modifier.size(36.dp))
                           }
                       }
-                      } else {
-                          LazyVerticalGrid(
-                              columns = GridCells.Fixed(3),
-                              modifier = Modifier.size(204.dp).clip(RoundedCornerShape(50)).background(Graphite.copy(alpha = .72f)),
-                              contentPadding = PaddingValues(8.dp),
-                              horizontalArrangement = Arrangement.spacedBy(2.dp),
-                              verticalArrangement = Arrangement.spacedBy(2.dp),
-                          ) {
-                              items(selectedApps.take(9), key = { it.pkg }) { app ->
-                                  AppIconCell(app, onClick = { onLaunchApp(app) }, onLongClick = {})
-                              }
-                          }
                       }
-                  }
-                  if (folders.isNotEmpty()) {
+                   }
+                   if (selectedFolderId != null) {
+                       androidx.compose.ui.window.Dialog(onDismissRequest = { onSelect(null) }) {
+                           Surface(
+                               modifier = Modifier.fillMaxWidth().fillMaxHeight(.82f),
+                               shape = RoundedCornerShape(28.dp),
+                               color = Graphite.copy(alpha = .94f),
+                               border = androidx.compose.foundation.BorderStroke(1.dp, Gold.copy(alpha = .55f)),
+                               shadowElevation = 18.dp,
+                           ) {
+                               Column(Modifier.fillMaxSize().padding(18.dp)) {
+                                   Row(verticalAlignment = Alignment.CenterVertically) {
+                                       Text(folders.firstOrNull { it.id == selectedFolderId }?.name ?: "Apps", color = Gold, fontSize = 20.sp, modifier = Modifier.weight(1f))
+                                       androidx.compose.material3.IconButton(onClick = { onSelect(null) }) {
+                                           Icon(androidx.compose.material.icons.Icons.Default.Close, "Close folder", tint = Ivory)
+                                       }
+                                   }
+                                   Text("${selectedApps.size} applications", color = Muted, fontSize = 12.sp)
+                                   Spacer(Modifier.height(12.dp))
+                                   LazyVerticalGrid(
+                                       columns = GridCells.Fixed(3),
+                                       modifier = Modifier.fillMaxSize(),
+                                       contentPadding = PaddingValues(8.dp),
+                                       horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                       verticalArrangement = Arrangement.spacedBy(12.dp),
+                                   ) {
+                                       items(selectedApps, key = { it.pkg }) { app ->
+                                           AppIconCell(app, onClick = { onLaunchApp(app) }, onLongClick = {})
+                                       }
+                                   }
+                               }
+                           }
+                       }
+                   }
+                   if (folders.isNotEmpty()) {
                       Text(
                           "All apps",
                           color = if (selectedFolderId == null) Gold else Ivory,
