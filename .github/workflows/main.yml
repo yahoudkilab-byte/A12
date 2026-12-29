@@ -135,14 +135,14 @@ jobs:
           if old_condition not in s:
               raise SystemExit("Could not locate folder condition")
           s = s.replace(old_condition, new_condition, 1)
-          match = re.search(r"@Composable\\s+private fun FolderWheel\\(", s)
-          if not match:
+          needle = "@Composable" + chr(10) + "private fun FolderWheel("
+          if needle not in s:
               raise SystemExit("Could not locate FolderWheel declaration")
-          start = match.start()
-          next_match = re.search(r"\\n@Composable", s[match.end():])
-          if not next_match:
+          start = s.index(needle)
+          next_marker = chr(10) + "@Composable"
+          end = s.find(next_marker, start + len(needle))
+          if end < 0:
               raise SystemExit("Could not locate next composable after FolderWheel")
-          end = match.end() + next_match.start()
           wheel = """@Composable
           private fun FolderWheel(
               folders: List<Folder>,
