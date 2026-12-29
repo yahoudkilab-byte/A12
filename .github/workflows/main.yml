@@ -320,7 +320,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          DIR="\${{ steps.project.outputs.dir }}"
+          DIR="${{ steps.project.outputs.dir }}"
           python3 - "$DIR" <<'PY'
           import pathlib, sys
           root = pathlib.Path(sys.argv[1]) / "app/src/main/java/com/agon/app"
