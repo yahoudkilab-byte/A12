@@ -1451,6 +1451,253 @@ jobs:
           print("Added timed modes, early-switch 100-Coin penalty, Kids break suppression, one-tap app launch, and custom task minutes.")
           PY
 
+      - name: Add Coin Monster payment and enforced break screen
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="\${{ steps.project.outputs.dir }}"
+          python3 - "$DIR" <<'PY'
+          import pathlib, sys
+          root = pathlib.Path(sys.argv[1]) / "app/src/main/java/com/agon/app"
+          models = root / "data/Models.kt"
+          coin = root / "data/CoinBank.kt"
+          home = root / "ui/screens/HomeScreen.kt"
+
+          m = models.read_text()
+          if "val monsterRestUntil: Long = 0L," not in m:
+              anchor = "    val monsterCoinsSpent: Int = 0,"
+              if anchor not in m:
+                  raise SystemExit("Coin Monster state fields missing from Models.kt")
+              m = m.replace(anchor, anchor + "\n    val monsterRestUntil: Long = 0L,", 1)
+              models.write_text(m)
+
+          c = coin.read_text()
+          old_unlock = '''    fun monsterUnlock(now: Long = System.currentTimeMillis()) = tx { s ->
+                  val rested = s.monsterRestSince > 0L && now - s.monsterRestSince >= MONSTER_REST_MS
+                  val base = if (rested) s.copy(
+                      monsterActiveMs = 0L, monsterChargedMinutes = 0,
+                      monsterCoinsSpent = 0, monsterLastActiveAt = 0L,
+                  ) else s
+                  base.copy(monsterLastActiveAt = now, monsterRestSince = 0L)
+              }'''
+          new_unlock = '''    fun monsterUnlock(now: Long = System.currentTimeMillis()) = tx { s ->
+                  if (s.monsterRestUntil > now) return@tx null
+                  val rested = s.monsterRestUntil > 0L ||
+                      (s.monsterRestSince > 0L && now - s.monsterRestSince >= MONSTER_REST_MS)
+                  val base = if (rested) s.copy(
+                      monsterActiveMs = 0L, monsterChargedMinutes = 0,
+                      monsterCoinsSpent = 0, monsterLastActiveAt = 0L, monsterRestUntil = 0L,
+                  ) else s
+                  base.copy(monsterLastActiveAt = now, monsterRestSince = 0L)
+              }'''
+          if old_unlock in c:
+              c = c.replace(old_unlock, new_unlock, 1)
+          elif "if (s.monsterRestUntil > now) return@tx null" not in c:
+              raise SystemExit("Could not locate monsterUnlock function")
+          
+          old_update = '''                  if (s.monsterLastActiveAt <= 0L) return@tx null
+                      val active = s.monsterActiveMs'''
+          new_update = '''                  if (s.monsterLastActiveAt <= 0L || s.monsterRestUntil > now) return@tx null
+                      val active = s.monsterActiveMs'''
+          if old_update in c:
+              c = c.replace(old_update, new_update, 1)
+          elif "s.monsterRestUntil > now) return@tx null" not in c:
+              raise SystemExit("Could not locate monster update guard")
+
+          if "fun startMonsterRest(" not in c:
+              anchor = "    /** A fixed 50-Coin payment ends the current monster session. */"
+              methods = '''    /** Starts the 15-minute protected break selected from the monster prompt. */
+              fun startMonsterRest(): Boolean = tx { s ->
+                  if (s.monsterLastActiveAt <= 0L || s.monsterRestUntil > System.currentTimeMillis()) return@tx null
+                  val now = System.currentTimeMillis()
+                  s.copy(
+                      monsterLastActiveAt = 0L,
+                      monsterRestSince = now,
+                      monsterRestUntil = now + MONSTER_REST_MS,
+                  )
+              }
+
+              /** Completes a break once, resets the session and starts a fresh unlocked session. */
+              fun finishMonsterRest(now: Long = System.currentTimeMillis()): Boolean = tx { s ->
+                  if (s.monsterRestUntil <= 0L || now < s.monsterRestUntil) return@tx null
+                  s.copy(
+                      monsterActiveMs = 0L,
+                      monsterLastActiveAt = now,
+                      monsterRestSince = 0L,
+                      monsterChargedMinutes = 0,
+                      monsterCoinsSpent = 0,
+                      monsterRestUntil = 0L,
+                  )
+              }
+
+              /** High-priority notification shown when the protected break ends. */
+              fun notifyMonsterRestFinished() {
+                  val ctx = appContext ?: return
+                  if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+                  val manager = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                  if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
+                      NotificationChannel("monster_break", "Break timer", NotificationManager.IMPORTANCE_HIGH).apply {
+                          description = "Alerts when the Coin Monster break finishes"
+                      })
+                  val notification = NotificationCompat.Builder(ctx, "monster_break")
+                      .setSmallIcon(com.agon.app.R.mipmap.ic_launcher)
+                      .setContentTitle("Break time is over")
+                      .setContentText("Your 15-minute break has finished. You can use the launcher again.")
+                      .setPriority(NotificationCompat.PRIORITY_HIGH)
+                      .setAutoCancel(true)
+                      .build()
+                  NotificationManagerCompat.from(ctx).notify(74022, notification)
+              }
+
+              '''
+              if anchor not in c:
+                  raise SystemExit("Could not locate monster payment method insertion point")
+              c = c.replace(anchor, methods + anchor, 1)
+
+          c = c.replace(
+              "monsterActiveMs = 0L, monsterLastActiveAt = 0L, monsterRestSince = 0L,\n                      monsterChargedMinutes = 0, monsterCoinsSpent = 0,",
+              "monsterActiveMs = 0L, monsterLastActiveAt = 0L, monsterRestSince = 0L, monsterRestUntil = 0L,\n                      monsterChargedMinutes = 0, monsterCoinsSpent = 0,",
+              1
+          )
+          coin.write_text(c)
+
+          h = home.read_text()
+          if "Coin Monster break decision" not in h:
+              anchor = "    val context = LocalContext.current"
+              block = '''    // Coin Monster break decision and protected-rest countdown.
+              val monsterActiveNow = state.monsterActiveMs +
+                  if (state.monsterLastActiveAt > 0L) (now - state.monsterLastActiveAt).coerceAtLeast(0L) else 0L
+              val monsterDecisionRequired = state.monsterLastActiveAt > 0L &&
+                  monsterActiveNow >= 30L * 60_000L && state.monsterRestUntil <= now
+              LaunchedEffect(state.monsterRestUntil) {
+                  val until = state.monsterRestUntil
+                  if (until > 0L) {
+                      val waitMs = (until - System.currentTimeMillis()).coerceAtLeast(0L)
+                      kotlinx.coroutines.delay(waitMs)
+                      if (CoinBank.finishMonsterRest()) CoinBank.notifyMonsterRestFinished()
+                  }
+              }
+              if (monsterDecisionRequired) {
+                  androidx.compose.ui.window.Dialog(
+                      onDismissRequest = { },
+                      properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+                  ) {
+                      androidx.compose.material3.Surface(
+                          modifier = Modifier.fillMaxWidth().padding(22.dp),
+                          shape = RoundedCornerShape(26.dp),
+                          color = Graphite,
+                          border = androidx.compose.foundation.BorderStroke(1.dp, Gold.copy(alpha = .7f)),
+                      ) {
+                          Column(
+                              modifier = Modifier.padding(22.dp),
+                              horizontalAlignment = Alignment.CenterHorizontally,
+                              verticalArrangement = Arrangement.spacedBy(12.dp),
+                          ) {
+                              Image(
+                                  painter = painterResource(id = R.drawable.coin_monster),
+                                  contentDescription = "Coin Monster",
+                                  modifier = Modifier.size(92.dp),
+                              )
+                              Text("30 minutes are over!", color = GoldLight, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                              Text("Choose how to stop the Coin Monster.", color = Ivory, fontSize = 14.sp)
+                              androidx.compose.material3.Button(
+                                  onClick = {
+                                      if (CoinBank.stopMonsterWithCoins()) notify("The monster stopped. 50 Coins paid.")
+                                      else notify("You need 50 Coins to pay.")
+                                  },
+                                  enabled = CoinBank.balance(state, now) >= 50,
+                                  modifier = Modifier.fillMaxWidth(),
+                                  colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Onyx),
+                              ) {
+                                  Text("Pay 50 Coins", fontWeight = FontWeight.Bold)
+                              }
+                              androidx.compose.material3.OutlinedButton(
+                                  onClick = {
+                                      if (CoinBank.startMonsterRest()) notify("Your 15-minute break has started.")
+                                  },
+                                  modifier = Modifier.fillMaxWidth(),
+                              ) {
+                                  Text("Take a 15-minute break", color = GoldLight, fontWeight = FontWeight.Bold)
+                              }
+                              Text("During the break, only Phone and Messages shortcuts are available.", color = Muted, fontSize = 11.sp)
+                          }
+                      }
+                  }
+              }
+              if (state.monsterRestUntil > now) {
+                  val left = state.monsterRestUntil - now
+                  val minutesLeft = left / 60_000L
+                  val secondsLeft = (left / 1000L) % 60L
+                  androidx.compose.ui.window.Dialog(
+                      onDismissRequest = { },
+                      properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+                  ) {
+                      androidx.compose.material3.Surface(
+                          modifier = Modifier.fillMaxSize(),
+                          color = Onyx,
+                      ) {
+                          Column(
+                              modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(24.dp),
+                              horizontalAlignment = Alignment.CenterHorizontally,
+                              verticalArrangement = Arrangement.Center,
+                          ) {
+                              Text("BREAK TIME", color = GoldLight, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                              Text("استراحة", color = Ivory, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                              Spacer(Modifier.height(18.dp))
+                              Text("⏳", fontSize = 48.sp)
+                              Text(
+                                  String.format(Locale.US, "%02d:%02d", minutesLeft, secondsLeft),
+                                  color = GoldLight, fontSize = 54.sp, fontWeight = FontWeight.Bold,
+                              )
+                              Text("الوقت المتبقي", color = Muted, fontSize = 14.sp)
+                              Spacer(Modifier.height(28.dp))
+                              Text("الهاتف والرسائل فقط متاحان أثناء الاستراحة", color = Ivory, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                              Spacer(Modifier.height(18.dp))
+                              Row(
+                                  modifier = Modifier.fillMaxWidth(),
+                                  horizontalArrangement = Arrangement.spacedBy(14.dp),
+                              ) {
+                                  androidx.compose.material3.Button(
+                                      onClick = {
+                                          try { context.startActivity(Intent(Intent.ACTION_DIAL)) }
+                                          catch (_: Throwable) { notify("Phone app is unavailable") }
+                                      },
+                                      modifier = Modifier.weight(1f),
+                                      colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Onyx),
+                                  ) {
+                                      Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                          Text("📞", fontSize = 28.sp)
+                                          Text("الهاتف", fontWeight = FontWeight.Bold)
+                                      }
+                                  }
+                                  androidx.compose.material3.Button(
+                                      onClick = {
+                                          try { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))) }
+                                          catch (_: Throwable) { notify("Messages app is unavailable") }
+                                      },
+                                      modifier = Modifier.weight(1f),
+                                      colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Onyx),
+                                  ) {
+                                      Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                          Text("✉️", fontSize = 28.sp)
+                                          Text("الرسائل", fontWeight = FontWeight.Bold)
+                                      }
+                                  }
+                              }
+                              Spacer(Modifier.height(24.dp))
+                              Text("ستتلقى تنبيهاً عند انتهاء الاستراحة", color = Muted, fontSize = 12.sp)
+                          }
+                      }
+                  }
+              }
+              '''
+              if anchor not in h:
+                  raise SystemExit("HomeScreen context insertion anchor missing")
+              h = h.replace(anchor, anchor + "\n" + block, 1)
+          home.write_text(h)
+          print("Installed 30-minute choice dialog, 50-Coin payment, 15-minute full-screen break, Phone/Messages shortcuts and completion notification.")
+          PY
+
       - name: Build Android APK
         shell: bash
         run: |
