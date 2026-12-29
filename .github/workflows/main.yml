@@ -662,7 +662,6 @@ jobs:
           # Remove the secondary wheel for user-created task folders.
           s = re.sub(r"(?m)^\s*TaskFoldersWheel\(state\.taskFolders, selectedTaskFolder, \{ selectedTaskFolder = it \}, \{ createTaskFolder = true \}\)\s*\n", "", s, count=1)
           for line in [
-              "    var selectedTaskFolder by remember { mutableStateOf<String?>(null) }\n",
               "    var createTaskFolder by remember { mutableStateOf(false) }\n",
               "    var folderName by remember { mutableStateOf(\"\") }\n",
               "    var addTasksToFolder by remember { mutableStateOf(false) }\n",
