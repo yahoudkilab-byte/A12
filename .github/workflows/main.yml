@@ -391,10 +391,10 @@ jobs:
 
           # Add lock/unlock action to the opened folder dialog.
           import re
-          title_match = re.search(r'Text\\(folders\\.firstOrNull[^\\n]*', s)
+          title_match = re.search(r'Text\(folders\.firstOrNull[^\n]*', s)
           if title_match and "onToggleFolderLock(it.id" not in s:
-              line_end = s.find("\\n", title_match.start())
-              close_match = re.search(r'androidx\\.compose\\.material3\\.IconButton\\(onClick = \\{ onSelect\\(null\\) \\}\\)', s[line_end:])
+              line_end = s.find("\n", title_match.start())
+              close_match = re.search(r'androidx\.compose\.material3\.IconButton\(onClick = \{ onSelect\(null\) \}\)', s[line_end:])
               if close_match is None:
                   raise SystemExit("Could not locate folder close button after its title")
               insert_at = line_end + 1
