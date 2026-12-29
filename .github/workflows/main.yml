@@ -1008,6 +1008,23 @@ jobs:
               if len(shown) > 260: print("... excerpt capped ...")
           PY
 
+      - name: Read exact monster integration source files
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          ROOT="$DIR/app/src/main/java/com/agon/app"
+          for FILE in \\
+            "$ROOT/data/Models.kt" \\
+            "$ROOT/data/CoinBank.kt" \\
+            "$ROOT/enforcement/ScreenTracker.kt" \\
+            "$ROOT/enforcement/SystemReceiver.kt" \\
+            "$ROOT/ui/screens/HomeScreen.kt" \\
+            "$ROOT/ui/theme/Color.kt"; do
+            echo "===== EXACT SOURCE: $FILE ====="
+            cat "$FILE"
+          done
+
       - name: Build Android APK
         shell: bash
         run: |
