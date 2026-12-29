@@ -125,8 +125,107 @@ jobs:
           s = p.read_text()
           s = s.replace('size.minDimension', 'minOf(size.width, size.height)')
           s = s.replace('})' + chr(10) + '        Surface(', '}' + chr(10) + '        Surface(')
+          old_filter = """            app.pkg !in state.hiddenFromLauncher &&
+                (state.activeMode == "ALL" || app.pkg in (allowed ?: emptyList())) &&
+                (selectedFolderId == null || selectedFolder?.packages?.contains(app.pkg) == true) &&
+                (query.isBlank() || app.label.contains(query.trim(), true))"""
+          new_filter = """            val assignedToFolder = state.folders.any { app.pkg in it.packages }
+            app.pkg !in state.hiddenFromLauncher &&
+                (state.activeMode == "ALL" || app.pkg in (allowed ?: emptyList())) &&
+                (if (selectedFolderId == null) !assignedToFolder else selectedFolder?.packages?.contains(app.pkg) == true) &&
+                (query.isBlank() || app.label.contains(query.trim(), true))"""
+          if old_filter not in s:
+              raise SystemExit("Could not locate app filtering block; refusing unsafe patch")
+          s = s.replace(old_filter, new_filter, 1)
+          start = s.index("@Composable\\nprivate fun FolderWheel(")
+          end = s.index("\\n@Composable", start + 1)
+          wheel = """@Composable
+private fun FolderWheel(
+    folders: List<Folder>,
+    selectedFolderId: String?,
+    enabled: Boolean,
+    onSelect: (String?) -> Unit,
+    onAddFolder: () -> Unit,
+    onAddApps: (String) -> Unit,
+) {
+    val count = folders.size
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.fillMaxWidth().height(278.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(264.dp).pointerInput(folders, enabled) {
+                detectTapGestures { point ->
+                    if (!enabled || folders.isEmpty()) return@detectTapGestures
+                    val dx = point.x - size.width / 2f
+                    val dy = point.y - size.height / 2f
+                    val radius = kotlin.math.sqrt(dx * dx + dy * dy)
+                    if (radius < minOf(size.width, size.height) * .18f) return@detectTapGestures
+                    val angle = (atan2(dy, dx) * 180.0 / PI + 90.0 + 360.0) % 360.0
+                    val index = (angle / (360.0 / folders.size)).toInt().coerceIn(0, folders.lastIndex)
+                    onSelect(folders[index].id)
+                }
+            }) {
+                if (count == 0) {
+                    drawCircle(Gold.copy(alpha = .22f), style = Stroke(width = 3.dp.toPx()))
+                } else {
+                    val sweep = 360f / count
+                    folders.forEachIndexed { index, folder ->
+                        val start = -90f + index * sweep
+                        val base = if (folder.id == selectedFolderId) Gold else listOf(Color(0xFF34404A), Color(0xFF4A3B2B), Color(0xFF35483F), Color(0xFF40364D))[index % 4]
+                        drawArc(base.copy(alpha = if (folder.id == selectedFolderId) .38f else .22f), start, sweep - 2f, true)
+                        drawArc(base.copy(alpha = .72f), start, sweep - 2f, true, style = Stroke(width = 2.dp.toPx()))
+                        val mid = (start + sweep / 2f) * PI.toFloat() / 180f
+                        val r = minOf(size.width, size.height) * .34f
+                        drawIntoCanvas { canvas ->
+                            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                color = android.graphics.Color.WHITE
+                                textAlign = android.graphics.Paint.Align.CENTER
+                                textSize = 12.dp.toPx()
+                        }
+                            canvas.nativeCanvas.drawText("+", size.width / 2f + cos(mid) * r, size.height / 2f + sin(mid) * r, paint)
+                        }
+                    }
+                }
+            }
+            Surface(
+                modifier = Modifier.size(72.dp).clickable(enabled = enabled, onClick = onAddFolder),
+                shape = RoundedCornerShape(50), color = Graphite, shadowElevation = 8.dp,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Add, "Create folder", tint = Gold, modifier = Modifier.size(36.dp))
+                }
+            }
+        }
+        if (folders.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                folders.forEach { folder ->
+                    Text(
+                        folder.name,
+                        color = if (folder.id == selectedFolderId) Gold else Ivory,
+                        fontSize = 12.sp,
+                        modifier = Modifier.clickable(enabled = enabled) { onSelect(folder.id) }
+                            .background(if (folder.id == selectedFolderId) Gold.copy(alpha = .12f) else Graphite.copy(alpha = .45f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                    )
+                }
+                Text(
+                    "All apps",
+                    color = if (selectedFolderId == null) Gold else Ivory,
+                    fontSize = 12.sp,
+                    modifier = Modifier.clickable(enabled = enabled) { onSelect(null) }
+                        .background(Graphite.copy(alpha = .45f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                )
+            }
+        }
+    }
+    Text(if (folders.isEmpty()) "اضغط + لإنشاء أول قسم" else "اختر قطاعًا أو اسم القسم لعرض تطبيقاته", color = Muted, fontSize = 11.sp, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+}"""
+          s = s[:start] + wheel + s[end:]
           p.write_text(s)
-          print("Repaired Kotlin source:", p)
+          print("Applied radial wheel and folder-only app visibility changes:", p)
           PY
 
       - name: Inspect app drawer and app-list source
