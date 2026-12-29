@@ -138,8 +138,8 @@ jobs:
               raise SystemExit("Could not locate app filter; refusing unsafe patch")
           s = s.replace(old_filter, new_filter, 1)
           start = s.index("@Composable" + chr(10) + "          private fun FolderWheel(")
-                    end = s.index(chr(10) + "@Composable", start + 1)
-                    wheel = """@Composable
+          end = s.index(chr(10) + "@Composable", start + 1)
+          wheel = """@Composable
           private fun FolderWheel(
               folders: List<Folder>,
               selectedFolderId: String?,
