@@ -1027,6 +1027,209 @@ jobs:
             cat "$FILE"
           done
 
+      - name: Install animated coin monster
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          python3 - "$DIR" <<'PY'
+          import pathlib, sys
+          root = pathlib.Path(sys.argv[1]) / "app/src/main/java/com/agon/app"
+          models = root / "data/Models.kt"
+          coin = root / "data/CoinBank.kt"
+          tracker = root / "enforcement/ScreenTracker.kt"
+          home = root / "ui/screens/HomeScreen.kt"
+
+          # Persisted state is backward-compatible with existing installations.
+          m = models.read_text()
+          anchor = '    val languageCode: String = "en",'
+          fields = '''    val monsterActiveMs: Long = 0L,
+              val monsterLastActiveAt: Long = 0L,
+              val monsterRestSince: Long = 0L,
+              val monsterChargedMinutes: Int = 0,
+              val monsterCoinsSpent: Int = 0,
+          '''
+          if "val monsterActiveMs:" not in m:
+              if anchor not in m: raise SystemExit("Models languageCode anchor missing")
+              m = m.replace(anchor, fields + anchor, 1)
+              models.write_text(m)
+
+          c = coin.read_text()
+          if "fun monsterUnlock(" not in c:
+              anchor = '    // ---------------- screen-off rewards ----------------'
+              methods = '''    // ---------------- home-screen coin monster ----------------
+              private const val MONSTER_GRACE_MS = 30L * 60_000L
+              private const val MONSTER_REST_MS = 15L * 60_000L
+
+              /** Starts/resumes the unlocked-screen session. A full 15-minute rest resets it. */
+              fun monsterUnlock(now: Long = System.currentTimeMillis()) = tx { s ->
+                  val rested = s.monsterRestSince > 0L && now - s.monsterRestSince >= MONSTER_REST_MS
+                  val base = if (rested) s.copy(
+                      monsterActiveMs = 0L, monsterChargedMinutes = 0,
+                      monsterCoinsSpent = 0, monsterLastActiveAt = 0L,
+                  ) else s
+                  base.copy(monsterLastActiveAt = now, monsterRestSince = 0L)
+              }
+
+              /** Pauses active time when the display is switched off. */
+              fun monsterPause(now: Long = System.currentTimeMillis()) = tx { s ->
+                  if (s.monsterLastActiveAt <= 0L) null
+                  else s.copy(
+                      monsterActiveMs = s.monsterActiveMs + (now - s.monsterLastActiveAt).coerceAtLeast(0L),
+                      monsterLastActiveAt = 0L,
+                      monsterRestSince = now,
+                  )
+              }
+
+              /** Charges 3 Coins for each complete minute after the first 30 active minutes. */
+              fun updateMonster(now: Long = System.currentTimeMillis()): Int {
+                  var charged = 0
+                  tx { s ->
+                      if (s.monsterLastActiveAt <= 0L) return@tx null
+                      val active = s.monsterActiveMs + (now - s.monsterLastActiveAt).coerceAtLeast(0L)
+                      val targetMinutes = ((active - MONSTER_GRACE_MS).coerceAtLeast(0L) / 60_000L).toInt()
+                      val dueMinutes = (targetMinutes - s.monsterChargedMinutes).coerceAtLeast(0)
+                      val payableMinutes = minOf(dueMinutes, balance(s, now) / 3)
+                      if (payableMinutes <= 0) return@tx null
+                      val amount = payableMinutes * 3
+                      val paid = debit(s, amount, now) ?: return@tx null
+                      charged = amount
+                      paid.copy(
+                          monsterChargedMinutes = s.monsterChargedMinutes + payableMinutes,
+                          monsterCoinsSpent = s.monsterCoinsSpent + amount,
+                      ).log(-amount, "Coin Monster", "$payableMinutes minute(s) × 3 Coins after 30-minute grace")
+                  }
+                  return charged
+              }
+
+              /** A fixed 50-Coin payment ends the current monster session. */
+              fun stopMonsterWithCoins(): Boolean = tx { s ->
+                  val now = System.currentTimeMillis()
+                  val paid = debit(s, 50, now) ?: return@tx null
+                  paid.copy(
+                      monsterActiveMs = 0L, monsterLastActiveAt = 0L, monsterRestSince = 0L,
+                      monsterChargedMinutes = 0, monsterCoinsSpent = 0,
+                  ).log(-50, "Coin Monster stopped", "Paid 50 Coins to stop the monster")
+              }
+
+          '''
+              if anchor not in c: raise SystemExit("CoinBank screen-off anchor missing")
+              c = c.replace(anchor, methods + anchor, 1)
+
+              # Account for a reboot without letting wall-clock downtime count as active use.
+              old = '        tx { s -> s.copy(session = null, screenOffElapsed = if (s.screenOffSince != null) -1 else s.screenOffElapsed) }'
+              new = '''        tx { s ->
+                  val active = if (s.monsterLastActiveAt > 0L) s.monsterActiveMs + (wall - s.monsterLastActiveAt).coerceAtLeast(0L) else s.monsterActiveMs
+                  s.copy(
+                      session = null,
+                      screenOffElapsed = if (s.screenOffSince != null) -1 else s.screenOffElapsed,
+                      monsterActiveMs = active,
+                      monsterLastActiveAt = 0L,
+                      monsterRestSince = if (s.monsterLastActiveAt > 0L) wall else s.monsterRestSince,
+                  )
+              }'''
+              if old not in c: raise SystemExit("CoinBank onBoot anchor missing")
+              c = c.replace(old, new, 1)
+              coin.write_text(c)
+
+          t = tracker.read_text()
+          t = t.replace(
+              '                Intent.ACTION_SCREEN_OFF -> CoinBank.markScreenOff(System.currentTimeMillis(), SystemClock.elapsedRealtime())',
+              '                Intent.ACTION_SCREEN_OFF -> { val now = System.currentTimeMillis(); CoinBank.monsterPause(now); CoinBank.markScreenOff(now, SystemClock.elapsedRealtime()) }'
+          )
+          t = t.replace(
+              '                Intent.ACTION_SCREEN_ON -> CoinBank.markScreenOn(System.currentTimeMillis(), SystemClock.elapsedRealtime())',
+              '                Intent.ACTION_SCREEN_ON -> CoinBank.markScreenOn(System.currentTimeMillis(), SystemClock.elapsedRealtime())\n                Intent.ACTION_USER_PRESENT -> CoinBank.monsterUnlock(System.currentTimeMillis())'
+          )
+          t = t.replace(
+              'val f = IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON) }',
+              'val f = IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT) }'
+          )
+          tracker.write_text(t)
+
+          h = home.read_text()
+          if "CoinMonsterCard(" not in h:
+              # Add periodic, idempotent accounting while Home is visible.
+              effect_anchor = '    LaunchedEffect(now, state.focusEnabled) {'
+              if effect_anchor not in h: raise SystemExit("Home focus effect anchor missing")
+              h = h.replace(effect_anchor, '    LaunchedEffect(now, state.monsterLastActiveAt) { CoinBank.updateMonster(now) }\n' + effect_anchor, 1)
+              # Place the monster immediately under the clock/header, inside the home grid only.
+              header_anchor = '''            item(span = { GridItemSpan(maxLineSpan) }) {
+                          Header(now, context, state.securityMode) { securityPinDialog = true }
+                      }
+          '''
+              if header_anchor not in h:
+                  # tolerate indentation differences while retaining exact Header call
+                  needle = '                Header(now, context, state.securityMode) { securityPinDialog = true }'
+                  if needle not in h: raise SystemExit("Home Header call missing")
+                  h = h.replace(needle, needle + '\n                CoinMonsterCard(state, now)', 1)
+              else:
+                  h = h.replace(header_anchor, header_anchor + '''            item(span = { GridItemSpan(maxLineSpan) }) {
+                          CoinMonsterCard(state, now)
+                      }
+          ''', 1)
+              # Add the self-contained animated card at file end.
+              h += '''
+
+          @Composable
+          private fun CoinMonsterCard(state: AppState, now: Long) {
+              val activeMs = state.monsterActiveMs +
+                  if (state.monsterLastActiveAt > 0L) (now - state.monsterLastActiveAt).coerceAtLeast(0L) else 0L
+              val started = state.monsterLastActiveAt > 0L || state.monsterRestSince > 0L || state.monsterActiveMs > 0L
+              if (!started) return
+              val stage = when {
+                  state.monsterCoinsSpent >= 200 -> 3
+                  state.monsterCoinsSpent >= 100 -> 2
+                  state.monsterCoinsSpent >= 50 -> 1
+                  else -> 0
+              }
+              val monster = listOf("👾", "👹", "👺", "👹🔥")[stage]
+              val scale by androidx.compose.animation.core.animateFloatAsState(
+                  targetValue = if ((now / 700L) % 2L == 0L) 1.08f else 0.94f,
+                  label = "coin-monster-bounce",
+              )
+              val graceLeft = (30L * 60_000L - activeMs).coerceAtLeast(0L)
+              val mins = activeMs / 60_000L
+              val secs = (activeMs / 1000L) % 60L
+              LuxCard(Modifier.fillMaxWidth(), padding = PaddingValues(14.dp), highlight = state.monsterCoinsSpent >= 50) {
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                      Text(monster, fontSize = 42.sp, modifier = Modifier.graphicsLayer(scaleX = scale, scaleY = scale))
+                      Spacer(Modifier.width(12.dp))
+                      Column(Modifier.weight(1f)) {
+                          Text("COIN MONSTER", color = GoldLight, fontWeight = FontWeight.Black, fontSize = 13.sp)
+                          Text(
+                              if (state.monsterLastActiveAt > 0L) "Unlocked session · $mins min $secs sec"
+                              else "Resting · unlock to continue",
+                              color = Muted, fontSize = 11.sp,
+                          )
+                          Text(
+                              if (graceLeft > 0L) "Safe time left: ${graceLeft / 60_000L} min"
+                              else "Consuming 3 Coins / minute",
+                              color = if (graceLeft > 0L) Gold else Ruby, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                          )
+                          Text("Consumed: ${state.monsterCoinsSpent} Coins", color = Ruby, fontSize = 11.sp)
+                      }
+                  }
+                  if (state.monsterCoinsSpent > 0 || activeMs >= 30L * 60_000L) {
+                      androidx.compose.material3.Button(
+                          onClick = { CoinBank.stopMonsterWithCoins() },
+                          enabled = CoinBank.balance(state) >= 50,
+                          modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                      ) {
+                          Text(if (CoinBank.balance(state) >= 50) "Stop monster · Pay 50 Coins" else "Need 50 Coins to stop")
+                      }
+                  }
+              }
+          }
+          '''
+              if ("import androidx.compose.ui.graphics.graphicsLayer" not in h) {
+                  h = h.replace("import androidx.compose.ui.Modifier", "import androidx.compose.ui.Modifier\nimport androidx.compose.ui.graphics.graphicsLayer", 1)
+              }
+              home.write_text(h)
+
+          print("Coin Monster integration installed in Models, CoinBank, ScreenTracker and HomeScreen")
+          PY
+
       - name: Build Android APK
         shell: bash
         run: |
