@@ -412,23 +412,16 @@ jobs:
           if a in s: s = s.replace(a, a + "\n    onToggleFolderLock: (String, Boolean) -> Unit,", 1)
           elif "onToggleFolderLock: (String, Boolean) -> Unit" not in s: raise SystemExit("FolderWheel signature missing")
 
-          # Add the callback to the FolderWheel invocation.
-          a = """                onAddApps = { folderId ->
-                      addAppsFolderId = folderId
-                      chosenPackages = state.folders.firstOrNull { it.id == folderId }?.packages?.toSet() ?: emptySet()
-                  },
-              )"""
-          b = """                onAddApps = { folderId ->
-                      addAppsFolderId = folderId
-                      chosenPackages = state.folders.firstOrNull { it.id == folderId }?.packages?.toSet() ?: emptySet()
-                  },
-                  onToggleFolderLock = { folderId, locked ->
-                      if (locked && !CoinBank.hasHiddenPin()) showMissingPinNotice = true
-                      else CoinBank.setFolderLocked(folderId, locked)
-                  },
-              )"""
-          if a in s: s = s.replace(a, b, 1)
-          elif "onToggleFolderLock = {" not in s: raise SystemExit("FolderWheel call insertion missing")
+          # Add the callback to the FolderWheel invocation using the actual
+          # callback body, whose indentation can vary after earlier patches.
+          import re
+          if "onToggleFolderLock = {" not in s:
+              call_match = re.search(r'(?s)([ \\t]*)onAddApps = \\{ folderId ->.*?\\n([ \\t]*\\},)([ \\t]*\\))', s)
+              if call_match is None:
+                  raise SystemExit("FolderWheel onAddApps callback not found")
+              indent = call_match.group(1)
+              inserted = call_match.group(0)[:call_match.start(2)-call_match.start()] + "\\n" + indent + "onToggleFolderLock = { folderId, locked ->\\n" + indent + "    if (locked && !CoinBank.hasHiddenPin()) showMissingPinNotice = true\\n" + indent + "    else CoinBank.setFolderLocked(folderId, locked)\\n" + indent + "},\\n" + call_match.group(2) + call_match.group(3)
+              s = s[:call_match.start()] + inserted + s[call_match.end():]
 
           # Draw a lock glyph on each locked segment.
           a = '                                      canvas.nativeCanvas.drawText(label, size.width / 2f + cos(mid) * radius, size.height / 2f + sin(mid) * radius, paint)'
