@@ -135,7 +135,16 @@ jobs:
                 (if (selectedFolderId == null) !assignedToFolder else selectedFolder?.packages?.contains(app.pkg) == true) &&
                 (query.isBlank() || app.label.contains(query.trim(), true))"""
           if old_filter not in s:
-              raise SystemExit("Could not locate app filter; refusing unsafe patch")
+              print("APP FILTER NOT MATCHED. Showing relevant source lines for a safe follow-up patch:")
+              lines = s.splitlines()
+              hits = [i for i, line in enumerate(lines) if any(term in line for term in ("hiddenFromLauncher", "selectedFolderId", "selectedFolder", "activeMode", "packages.contains"))]
+              shown = set()
+              for i in hits:
+                  for j in range(max(0, i - 4), min(len(lines), i + 5)):
+                      if j not in shown:
+                          print(f"{j + 1}: {lines[j]}")
+                          shown.add(j)
+              raise SystemExit("Diagnostic stop: app filter source differs; no unsafe edit was made")
           s = s.replace(old_filter, new_filter, 1)
           start = s.index("@Composable" + chr(10) + "          private fun FolderWheel(")
           end = s.index(chr(10) + "@Composable", start + 1)
