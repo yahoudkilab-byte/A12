@@ -1223,7 +1223,7 @@ jobs:
           }
           '''
           if ("import androidx.compose.ui.graphics.graphicsLayer" not in h):
-              h = h.replace("import androidx.compose.ui.Modifier", "import androidx.compose.ui.Modifier\\nimport androidx.compose.ui.graphics.graphicsLayer", 1)
+              h = h.replace("import androidx.compose.ui.Modifier", "import androidx.compose.ui.Modifier\nimport androidx.compose.ui.graphics.graphicsLayer", 1)
           home.write_text(h)
 
           print("Coin Monster integration installed in Models, CoinBank, ScreenTracker and HomeScreen")
