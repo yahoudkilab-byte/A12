@@ -365,17 +365,7 @@ jobs:
               s = s.replace(state_anchor, state_anchor + "\n" + state_add, 1)
 
           old_select = "                onSelect = { selectedFolderId = it },"
-          new_select = """                onSelect = { folderId ->
-                      val folder = state.folders.firstOrNull { it.id == folderId }
-                      if (folderId != null && folderId in state.lockedFolderIds) {
-                          pendingFolderId = folderId
-                          pendingFolderAction = "open"
-                          folderPin = ""
-                          folderPinDialog = true
-                      } else {
-                          selectedFolderId = folderId
-                      }
-                  },"""
+          new_select = "                onSelect = { selectedFolderId = it },"
           if old_select in s:
               s = s.replace(old_select, new_select, 1)
           elif "pendingFolderAction = \"open\"" not in s:
