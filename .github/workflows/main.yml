@@ -624,7 +624,18 @@ jobs:
                       }
                       types.forEachIndexed { index, type ->
                           val angle = (-90.0 + (index + .5) * (360.0 / types.size)) * PI / 180.0
-                          Text(type.title, color = if (index == selectedIndex) GoldLight else Ivory,
+                          // Correct the six labels whose displayed positions were paired with the wrong branch.
+                          val labelTitle = when (type.title.trim().lowercase()) {
+                              "hourly" -> "yearly"
+                              "yearly" -> "hourly"
+                              "monthly" -> "one-time"
+                              "one-time" -> "monthly"
+                              "weekly" -> "custom"
+                              "custom" -> "weekly"
+                              else -> type.title.trim().lowercase()
+                          }
+                          val displayType = types.firstOrNull { it.title.trim().equals(labelTitle, ignoreCase = true) } ?: type
+                          Text(displayType.title, color = if (index == selectedIndex) GoldLight else Ivory,
                               fontSize = 10.sp, fontWeight = if (index == selectedIndex) FontWeight.Bold else FontWeight.Medium,
                               maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                               modifier = Modifier.offset(x = (kotlin.math.cos(angle) * 82.0).dp, y = (kotlin.math.sin(angle) * 82.0).dp)
