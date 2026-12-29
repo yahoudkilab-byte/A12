@@ -409,7 +409,7 @@ jobs:
               )
 
               import re
-              pattern = r'(?ms)^            AnimatedContent\\(types\\[section\\].*?^            }(?=\\n        })'
+              pattern = r'(?ms)^            AnimatedContent\(types\[section\].*?^            }(?=\n        })'
               match = re.search(pattern, t)
               if not match: raise SystemExit("Tasks content anchor not found (regex)")
               new_body = """            Column(Modifier.padding(pad)) {
