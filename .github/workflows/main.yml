@@ -242,6 +242,59 @@ jobs:
               Text(if (folders.isEmpty()) "اضغط + لإنشاء أول قسم" else "اختر اسم القسم لعرض تطبيقاته داخل العجلة", color = Muted, fontSize = 11.sp, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
           }"""
           s = s[:start] + wheel + s[end:]
+          # Add long-press management for apps shown inside the selected wheel folder.
+          state_anchor = "    var chosenPackages by remember { mutableStateOf<Set<String>>(emptySet()) }"
+          if state_anchor not in s:
+              raise SystemExit("Could not locate chosenPackages state")
+          s = s.replace(state_anchor, state_anchor + chr(10) + "    var editingFolderApp by remember { mutableStateOf<AppEntry?>(null) }", 1)
+          call_anchor = "                onLaunchApp = onLaunch,"
+          if call_anchor not in s:
+              raise SystemExit("Could not locate FolderWheel launch callback")
+          s = s.replace(call_anchor, call_anchor + chr(10) + "                onLongPressApp = { app -> editingFolderApp = app },", 1)
+          signature_anchor = "    onLaunchApp: (AppEntry) -> Unit,"
+          if signature_anchor not in s:
+              raise SystemExit("Could not locate FolderWheel callback signature")
+          s = s.replace(signature_anchor, signature_anchor + chr(10) + "    onLongPressApp: (AppEntry) -> Unit,", 1)
+          cell_anchor = "                                  AppIconCell(app, onClick = { onLaunchApp(app) }, onLongClick = {})"
+          if cell_anchor not in s:
+              raise SystemExit("Could not locate radial app icon")
+          s = s.replace(cell_anchor, "                                  AppIconCell(app, onClick = { onLaunchApp(app) }, onLongClick = { if (enabled) onLongPressApp(app) })", 1)
+          dialog_anchor = "    nameDialog?.let { (id, initial) ->"
+          if dialog_anchor not in s:
+              raise SystemExit("Could not locate folder name dialog")
+          move_dialog = """    editingFolderApp?.let { app ->
+              AlertDialog(
+                  onDismissRequest = { editingFolderApp = null },
+                  containerColor = Graphite,
+                  title = { Text("Manage ${app.label}", color = Gold) },
+                  text = {
+                      Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                          Text("Move this app to another folder:", color = Ivory, fontSize = 13.sp)
+                          state.folders.filter { it.id != selectedFolderId }.forEach { folder ->
+                              TextButton(
+                                  enabled = !state.securityMode,
+                                  onClick = {
+                                      CoinBank.addToFolder(folder.id, app.pkg)
+                                      selectedFolderId = folder.id
+                                      editingFolderApp = null
+                                  },
+                              ) { Text("Move to ${folder.name}", color = Gold) }
+                          }
+                          TextButton(
+                              enabled = !state.securityMode,
+                              onClick = {
+                                  CoinBank.removeFromFolders(app.pkg)
+                                  editingFolderApp = null
+                              },
+                          ) { Text("Remove from folder (show in All apps)", color = Ivory) }
+                      }
+                  },
+                  confirmButton = { TextButton(onClick = { editingFolderApp = null }) { Text("Done", color = Gold) } },
+              )
+          }
+
+"""
+          s = s.replace(dialog_anchor, move_dialog + dialog_anchor, 1)
           p.write_text(s)
           print("Applied radial wheel and folder-only app visibility changes:", p)
           PY
