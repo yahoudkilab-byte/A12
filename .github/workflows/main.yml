@@ -1183,21 +1183,59 @@ jobs:
                   state.monsterCoinsSpent >= 50 -> 1
                   else -> 0
               }
-              val monster = listOf("👾", "👹", "👺", "👹🔥")[stage]
+              var eatingFrame by remember { mutableStateOf(0) }
+              var lastSpent by remember { mutableStateOf(state.monsterCoinsSpent) }
+              LaunchedEffect(state.monsterCoinsSpent) {
+                  if (state.monsterCoinsSpent > lastSpent) {
+                      lastSpent = state.monsterCoinsSpent
+                      for (frame in 1..5) {
+                          eatingFrame = frame
+                          kotlinx.coroutines.delay(170L)
+                      }
+                      eatingFrame = 0
+                  } else {
+                      lastSpent = state.monsterCoinsSpent
+                  }
+              }
               val scale by androidx.compose.animation.core.animateFloatAsState(
-                  targetValue = if ((now / 700L) % 2L == 0L) 1.08f else 0.94f,
-                  label = "coin-monster-bounce",
+                  targetValue = when (eatingFrame) {
+                      2 -> 1.20f
+                      3 -> 0.88f
+                      4 -> 1.12f
+                      else -> 1.0f
+                  },
+                  label = "coin-monster-eat-scale",
+              )
+              val tilt by androidx.compose.animation.core.animateFloatAsState(
+                  targetValue = when (eatingFrame) { 1 -> -8f; 2 -> 10f; 3 -> -5f; else -> 0f },
+                  label = "coin-monster-eat-tilt",
               )
               val graceLeft = (30L * 60_000L - activeMs).coerceAtLeast(0L)
               val mins = activeMs / 60_000L
               val secs = (activeMs / 1000L) % 60L
               LuxCard(Modifier.fillMaxWidth(), padding = PaddingValues(14.dp), highlight = state.monsterCoinsSpent >= 50) {
                   Row(verticalAlignment = Alignment.CenterVertically) {
-                      Image(
-                          painter = painterResource(id = R.drawable.coin_monster),
-                          contentDescription = "Coin Monster",
-                          modifier = Modifier.size(64.dp).graphicsLayer(scaleX = scale, scaleY = scale),
-                      )
+                      androidx.compose.foundation.layout.Box(modifier = Modifier.size(76.dp)) {
+                          Image(
+                              painter = painterResource(id = R.drawable.coin_monster),
+                              contentDescription = "Coin Monster",
+                              modifier = Modifier.align(Alignment.Center).size(64.dp).graphicsLayer(
+                                  scaleX = scale, scaleY = scale, rotationZ = tilt,
+                              ),
+                          )
+                          if (eatingFrame in 1..3) {
+                              Text(
+                                  "🪙",
+                                  modifier = Modifier.align(Alignment.Center).graphicsLayer(
+                                      translationX = when (eatingFrame) { 1 -> 24f; 2 -> 10f; else -> -8f },
+                                      translationY = if (eatingFrame == 2) -8f else 0f,
+                                      alpha = if (eatingFrame == 3) 0f else 1f,
+                                      scaleX = 0.9f, scaleY = 0.9f,
+                                  ),
+                                  fontSize = 20.sp,
+                              )
+                          }
+                      }
                       Spacer(Modifier.width(12.dp))
                       Column(Modifier.weight(1f)) {
                           Text("COIN MONSTER", color = GoldLight, fontWeight = FontWeight.Black, fontSize = 13.sp)
@@ -1239,7 +1277,7 @@ jobs:
 
           # Add required Compose/resource imports once.
           package_end = h.find("\n")
-          imports = ["import androidx.compose.foundation.Image", "import androidx.compose.ui.res.painterResource", "import com.agon.app.R"]
+          imports = ["import androidx.compose.foundation.Image", "import androidx.compose.runtime.remember", "import androidx.compose.runtime.mutableStateOf", "import androidx.compose.runtime.getValue", "import androidx.compose.runtime.setValue", "import androidx.compose.runtime.LaunchedEffect", "import androidx.compose.ui.res.painterResource", "import com.agon.app.R"]
           for imp in imports:
               if imp not in h:
                   h = h[:package_end + 1] + imp + "\n" + h[package_end + 1:]
