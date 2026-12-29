@@ -1102,14 +1102,34 @@ jobs:
                   return charged
               }
 
-              /** A fixed 50-Coin payment ends the current monster session. */
+              /** A 50-Coin payment pauses the monster for one hour. */
               fun stopMonsterWithCoins(): Boolean = tx { s ->
                   val now = System.currentTimeMillis()
                   val paid = debit(s, 50, now) ?: return@tx null
                   paid.copy(
                       monsterActiveMs = 0L, monsterLastActiveAt = 0L, monsterRestSince = 0L,
                       monsterChargedMinutes = 0, monsterCoinsSpent = 0,
-                  ).log(-50, "Coin Monster stopped", "Paid 50 Coins to stop the monster")
+                      monsterPaidUntil = now + 60L * 60_000L, monsterContinue = false,
+                  ).log(-50, "Coin Monster paused", "Paid 50 Coins for a one-hour pause")
+              }
+
+              fun continueMonster(): Boolean = tx { s ->
+                  if (s.monsterLastActiveAt <= 0L || s.monsterRestUntil > System.currentTimeMillis()) return@tx null
+                  s.copy(monsterContinue = true)
+              }
+
+              /** Automatically resumes charging when the paid one-hour pause expires. */
+              fun finishMonsterPaidPause(now: Long = System.currentTimeMillis()): Boolean = tx { s ->
+                  if (s.monsterPaidUntil <= 0L || now < s.monsterPaidUntil) return@tx null
+                  s.copy(
+                      monsterPaidUntil = 0L,
+                      monsterActiveMs = 0L,
+                      monsterLastActiveAt = now,
+                      monsterRestSince = 0L,
+                      monsterChargedMinutes = 0,
+                      monsterCoinsSpent = 0,
+                      monsterContinue = false,
+                  )
               }
 
           '''
@@ -1175,7 +1195,7 @@ jobs:
           private fun CoinMonsterCard(state: AppState, now: Long) {
               val activeMs = state.monsterActiveMs +
                   if (state.monsterLastActiveAt > 0L) (now - state.monsterLastActiveAt).coerceAtLeast(0L) else 0L
-              val started = state.monsterLastActiveAt > 0L || state.monsterRestSince > 0L || state.monsterActiveMs > 0L
+              val started = state.monsterLastActiveAt > 0L || state.monsterRestSince > 0L || state.monsterActiveMs > 0L || state.monsterPaidUntil > now
               if (!started) return
               val stage = when {
                   state.monsterCoinsSpent >= 200 -> 3
@@ -1240,8 +1260,11 @@ jobs:
                       Column(Modifier.weight(1f)) {
                           Text("COIN MONSTER", color = GoldLight, fontWeight = FontWeight.Black, fontSize = 13.sp)
                           Text(
-                              if (state.monsterLastActiveAt > 0L) "Unlocked session · $mins min $secs sec"
-                              else "Resting · unlock to continue",
+                              when {
+                                  state.monsterPaidUntil > now -> "Paid pause · ${(state.monsterPaidUntil - now) / 60_000L} min left"
+                                  state.monsterLastActiveAt > 0L -> "Unlocked session · $mins min $secs sec"
+                                  else -> "Resting · unlock to continue"
+                              },
                               color = Muted, fontSize = 11.sp,
                           )
                           Text(
@@ -1252,7 +1275,7 @@ jobs:
                           Text("Consumed: ${state.monsterCoinsSpent} Coins", color = Ruby, fontSize = 11.sp)
                       }
                   }
-                  if (state.monsterCoinsSpent > 0 || activeMs >= 30L * 60_000L) {
+                  if (state.monsterCoinsSpent > 0 || activeMs >= 30L * 60_000L || state.monsterPaidUntil > now) {
                       androidx.compose.material3.Button(
                           onClick = { CoinBank.stopMonsterWithCoins() },
                           enabled = CoinBank.balance(state) >= 50,
@@ -1464,11 +1487,14 @@ jobs:
           home = root / "ui/screens/HomeScreen.kt"
 
           m = models.read_text()
-          if "val monsterRestUntil: Long = 0L," not in m:
+          if "val monsterRestUntil: Long = 0L," not in m or "val monsterPaidUntil: Long = 0L," not in m or "val monsterContinue: Boolean = false," not in m:
               anchor = "    val monsterCoinsSpent: Int = 0,"
-              if anchor not in m:
-                  raise SystemExit("Coin Monster state fields missing from Models.kt")
-              m = m.replace(anchor, anchor + "\n    val monsterRestUntil: Long = 0L,", 1)
+              if anchor not in m: raise SystemExit("Coin Monster state fields missing from Models.kt")
+              additions = ""
+              if "val monsterRestUntil: Long = 0L," not in m: additions += "\n    val monsterRestUntil: Long = 0L,"
+              if "val monsterPaidUntil: Long = 0L," not in m: additions += "\n    val monsterPaidUntil: Long = 0L,"
+              if "val monsterContinue: Boolean = false," not in m: additions += "\n    val monsterContinue: Boolean = false,"
+              m = m.replace(anchor, anchor + additions, 1)
               models.write_text(m)
 
           c = coin.read_text()
@@ -1481,12 +1507,13 @@ jobs:
                   base.copy(monsterLastActiveAt = now, monsterRestSince = 0L)
               }'''
           new_unlock = '''    fun monsterUnlock(now: Long = System.currentTimeMillis()) = tx { s ->
-                  if (s.monsterRestUntil > now) return@tx null
-                  val rested = s.monsterRestUntil > 0L ||
+                  if (s.monsterRestUntil > now || s.monsterPaidUntil > now) return@tx null
+                  val rested = s.monsterRestUntil > 0L || s.monsterPaidUntil > 0L ||
                       (s.monsterRestSince > 0L && now - s.monsterRestSince >= MONSTER_REST_MS)
                   val base = if (rested) s.copy(
                       monsterActiveMs = 0L, monsterChargedMinutes = 0,
-                      monsterCoinsSpent = 0, monsterLastActiveAt = 0L, monsterRestUntil = 0L,
+                      monsterCoinsSpent = 0, monsterLastActiveAt = 0L,
+                      monsterRestUntil = 0L, monsterPaidUntil = 0L, monsterContinue = false,
                   ) else s
                   base.copy(monsterLastActiveAt = now, monsterRestSince = 0L)
               }'''
@@ -1497,7 +1524,7 @@ jobs:
           
           old_update = '''                  if (s.monsterLastActiveAt <= 0L) return@tx null
                       val active = s.monsterActiveMs'''
-          new_update = '''                  if (s.monsterLastActiveAt <= 0L || s.monsterRestUntil > now) return@tx null
+          new_update = '''                  if (s.monsterLastActiveAt <= 0L || s.monsterRestUntil > now || s.monsterPaidUntil > now) return@tx null
                       val active = s.monsterActiveMs'''
           if old_update in c:
               c = c.replace(old_update, new_update, 1)
@@ -1567,14 +1594,23 @@ jobs:
               block = '''    // Coin Monster break decision and protected-rest countdown.
               val monsterActiveNow = state.monsterActiveMs +
                   if (state.monsterLastActiveAt > 0L) (now - state.monsterLastActiveAt).coerceAtLeast(0L) else 0L
-              val monsterDecisionRequired = state.monsterLastActiveAt > 0L &&
-                  monsterActiveNow >= 30L * 60_000L && state.monsterRestUntil <= now
+              val monsterDecisionRequired = state.monsterLastActiveAt > 0L && !state.monsterContinue &&
+                  monsterActiveNow >= 30L * 60_000L && state.monsterRestUntil <= now && state.monsterPaidUntil <= now
               LaunchedEffect(state.monsterRestUntil) {
                   val until = state.monsterRestUntil
                   if (until > 0L) {
                       val waitMs = (until - System.currentTimeMillis()).coerceAtLeast(0L)
                       kotlinx.coroutines.delay(waitMs)
                       if (CoinBank.finishMonsterRest()) CoinBank.notifyMonsterRestFinished()
+                  }
+              }
+
+              LaunchedEffect(state.monsterPaidUntil) {
+                  val until = state.monsterPaidUntil
+                  if (until > 0L) {
+                      val waitMs = (until - System.currentTimeMillis()).coerceAtLeast(0L)
+                      kotlinx.coroutines.delay(waitMs)
+                      CoinBank.finishMonsterPaidPause()
                   }
               }
               if (monsterDecisionRequired) {
@@ -1619,6 +1655,10 @@ jobs:
                               ) {
                                   Text("Take a 15-minute break", color = GoldLight, fontWeight = FontWeight.Bold)
                               }
+                              androidx.compose.material3.TextButton(
+                                  onClick = { if (CoinBank.continueMonster()) notify("The monster will continue consuming Coins.") },
+                                  modifier = Modifier.fillMaxWidth(),
+                              ) { Text("Continue consuming Coins", color = Ivory, fontWeight = FontWeight.Bold) }
                               Text("During the break, only Phone and Messages shortcuts are available.", color = Muted, fontSize = 11.sp)
                           }
                       }
