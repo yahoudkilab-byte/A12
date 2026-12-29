@@ -198,7 +198,9 @@ jobs:
                                           textAlign = android.graphics.Paint.Align.CENTER
                                           textSize = 12.dp.toPx()
                                       }
-                                      canvas.nativeCanvas.drawText("+", size.width / 2f + cos(mid) * radius, size.height / 2f + sin(mid) * radius, paint)
+                                      paint.textSize = 10.dp.toPx()
+                                      val label = folder.name.take(12)
+                                      canvas.nativeCanvas.drawText(label, size.width / 2f + cos(mid) * radius, size.height / 2f + sin(mid) * radius, paint)
                                   }
                               }
                           }
@@ -227,30 +229,14 @@ jobs:
                       }
                   }
                   if (folders.isNotEmpty()) {
-                      Row(
-                          Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-                          horizontalArrangement = Arrangement.spacedBy(8.dp),
-                          verticalAlignment = Alignment.CenterVertically,
-                      ) {
-                          folders.forEach { folder ->
-                              Text(
-                                  folder.name,
-                                  color = if (folder.id == selectedFolderId) Gold else Ivory,
-                                  fontSize = 12.sp,
-                                  modifier = Modifier.clickable(enabled = enabled) { onSelect(folder.id) }
-                                      .background(if (folder.id == selectedFolderId) Gold.copy(alpha = .12f) else Graphite.copy(alpha = .45f), RoundedCornerShape(12.dp))
-                                      .padding(horizontal = 12.dp, vertical = 7.dp),
-                              )
-                          }
-                          Text(
-                              "All apps",
-                              color = if (selectedFolderId == null) Gold else Ivory,
-                              fontSize = 12.sp,
-                              modifier = Modifier.clickable(enabled = enabled) { onSelect(null) }
-                                  .background(Graphite.copy(alpha = .45f), RoundedCornerShape(12.dp))
-                                  .padding(horizontal = 12.dp, vertical = 7.dp),
-                          )
-                      }
+                      Text(
+                          "All apps",
+                          color = if (selectedFolderId == null) Gold else Ivory,
+                          fontSize = 12.sp,
+                          modifier = Modifier.clickable(enabled = enabled) { onSelect(null) }
+                              .background(Graphite.copy(alpha = .45f), RoundedCornerShape(12.dp))
+                              .padding(horizontal = 12.dp, vertical = 7.dp),
+                      )
                   }
               }
               Text(if (folders.isEmpty()) "اضغط + لإنشاء أول قسم" else "اختر اسم القسم لعرض تطبيقاته داخل العجلة", color = Muted, fontSize = 11.sp, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
