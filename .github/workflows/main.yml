@@ -1325,11 +1325,13 @@ jobs:
           root = pathlib.Path(sys.argv[1])
           home = root / "app/src/main/java/com/agon/app/ui/screens/HomeScreen.kt"
           h = home.read_text()
-          start = h.find("@Composable\nprivate fun CoinMonsterCard(")
-          if start < 0:
-              start = h.find("@Composable\n          private fun CoinMonsterCard(")
-          if start < 0:
+          marker = "private fun CoinMonsterCard("
+          pos = h.find(marker)
+          if pos < 0:
               raise SystemExit("CoinMonsterCard function not found")
+          start = h.rfind("@Composable", 0, pos)
+          if start < 0:
+              raise SystemExit("CoinMonsterCard @Composable annotation not found")
           replacement = r'''
           @Composable
           private fun SharkPoolCard(state: AppState, now: Long) {
