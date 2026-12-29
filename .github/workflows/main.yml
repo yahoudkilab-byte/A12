@@ -206,7 +206,7 @@ jobs:
           s = p.read_text()
           s = s.replace('size.minDimension', 'minOf(size.width, size.height)')
           # Fix a literal backslash-n accidentally written between Canvas and Surface.
-          s = s.replace(r'}\n        Surface(', '}\n        Surface(')
+          s = s.replace('})' + chr(10) + '        Surface(', '}' + chr(10) + '        Surface(')
           p.write_text(s)
           print("Repaired Kotlin source:", p)
           PY
