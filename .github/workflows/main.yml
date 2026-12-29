@@ -201,16 +201,15 @@ jobs:
           FILE=$(find "$DIR" -type f -name "AppDrawerScreen.kt" -print -quit)
           test -n "$FILE"
           python3 - "$FILE" <<'PY'
-          import pathlib, sys
+          import pathlib, re, sys
           p = pathlib.Path(sys.argv[1])
           s = p.read_text()
           s = s.replace('size.minDimension', 'minOf(size.width, size.height)')
-          old = '        })\\n        Surface('
-          new = '        }\\n        Surface('
-          if old not in s:
-              raise SystemExit('Expected Canvas closing syntax was not found; refusing unsafe edit')
-          s = s.replace(old, new, 1)
-          p.write_text(s)
+          pattern = r'(?m)^([ \\t]*)\\}\\)\\r?\\n([ \\t]*Surface\\s*\\()'
+          s2, n = re.subn(pattern, lambda m: m.group(1) + '}' + '\\n' + m.group(2), s, count=1)
+          if n != 1:
+              raise SystemExit('Canvas closing pattern not found; no unsafe edit made')
+          p.write_text(s2)
           print('Repaired:', p)
           PY
 
