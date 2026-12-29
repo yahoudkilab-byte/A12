@@ -1315,6 +1315,106 @@ jobs:
           print("Coin Monster is always visible and starts from Home")
           PY
 
+      - name: Replace monster with animated shark pool
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          python3 - "$DIR" <<'PY'
+          import pathlib, shutil, sys
+          root = pathlib.Path(sys.argv[1])
+          home = root / "app/src/main/java/com/agon/app/ui/screens/HomeScreen.kt"
+          h = home.read_text()
+          start = h.find("@Composable\nprivate fun CoinMonsterCard(")
+          if start < 0:
+              start = h.find("@Composable\n          private fun CoinMonsterCard(")
+          if start < 0:
+              raise SystemExit("CoinMonsterCard function not found")
+          replacement = r'''
+          @Composable
+          private fun SharkPoolCard(state: AppState, now: Long) {
+              val activeMs = state.monsterActiveMs +
+                  if (state.monsterLastActiveAt > 0L) (now - state.monsterLastActiveAt).coerceAtLeast(0L) else 0L
+              val safeMs = (30L * 60_000L - activeMs).coerceAtLeast(0L)
+              val fast = safeMs == 0L
+              val cycle = if (fast) 1800L else 7000L
+              val phase = (now / cycle) % 2L
+              val progress = (now % cycle).toFloat() / cycle.toFloat()
+              val swimX = (if (phase == 0L) progress else 1f - progress) * 30f - 15f
+              var eating by remember { mutableStateOf(false) }
+              var lastSpent by remember { mutableStateOf(state.monsterCoinsSpent) }
+              LaunchedEffect(state.monsterCoinsSpent) {
+                  if (state.monsterCoinsSpent > lastSpent) {
+                      lastSpent = state.monsterCoinsSpent
+                      eating = true
+                      kotlinx.coroutines.delay(950L)
+                      eating = false
+                  } else lastSpent = state.monsterCoinsSpent
+              }
+              val balance = CoinBank.balance(state)
+              val mins = activeMs / 60_000L
+              val secs = (activeMs / 1000L) % 60L
+              LuxCard(Modifier.fillMaxWidth(), padding = PaddingValues(10.dp), highlight = fast) {
+                  Text("SHARK COIN POOL", color = GoldLight, fontWeight = FontWeight.Black, fontSize = 14.sp)
+                  androidx.compose.foundation.layout.Box(
+                      Modifier.fillMaxWidth().height(142.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+                  ) {
+                      Image(
+                          painter = painterResource(id = R.drawable.shark_pool),
+                          contentDescription = "3D shark swimming in a coin pool",
+                          contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                          modifier = Modifier.fillMaxSize().graphicsLayer(
+                              translationX = if (eating) 0f else swimX,
+                              scaleX = if (eating) 1.08f else 1f,
+                              scaleY = if (eating) 1.08f else 1f,
+                              rotationZ = if (eating) -3f else 0f,
+                          ),
+                      )
+                      if (eating) {
+                          Text("🪙 🫧", modifier = Modifier.align(Alignment.Center), fontSize = 26.sp)
+                      }
+                      Text(
+                          "🪙 $balance",
+                          modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
+                              .background(androidx.compose.ui.graphics.Color(0xCC17130D), androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                              .padding(horizontal = 9.dp, vertical = 5.dp),
+                          color = GoldLight, fontWeight = FontWeight.Bold, fontSize = 12.sp,
+                      )
+                  }
+                  Text(
+                      if (state.monsterLastActiveAt > 0L) "Unlocked session · $mins min $secs sec" else "Waiting for screen unlock",
+                      color = Muted, fontSize = 11.sp,
+                  )
+                  Text(
+                      if (safeMs > 0L) "Slow swim · Safe time left: ${safeMs / 60_000L} min"
+                      else "Fast swim · Eating 3 Coins / minute",
+                      color = if (safeMs > 0L) Gold else Ruby, fontWeight = FontWeight.Bold, fontSize = 11.sp,
+                  )
+                  Text("Consumed: ${state.monsterCoinsSpent} Coins", color = Ruby, fontSize = 11.sp)
+                  if (state.monsterCoinsSpent > 0 || activeMs >= 30L * 60_000L) {
+                      androidx.compose.material3.Button(
+                          onClick = { CoinBank.stopMonsterWithCoins() },
+                          enabled = balance >= 50,
+                          modifier = Modifier.fillMaxWidth(),
+                      ) {
+                          Text(if (balance >= 50) "Stop shark · Pay 50 Coins" else "Need 50 Coins to stop")
+                      }
+                  }
+              }
+          }
+          '''
+          h = h[:start] + replacement
+          h = h.replace("CoinMonsterCard(state, now)", "SharkPoolCard(state, now)")
+          home.write_text(h)
+          asset = pathlib.Path("shark-assets/shark_pool.webp")
+          if not asset.exists():
+              raise SystemExit("Shark pool artwork missing")
+          drawable = root / "app/src/main/res/drawable-nodpi"
+          drawable.mkdir(parents=True, exist_ok=True)
+          shutil.copyfile(asset, drawable / "shark_pool.webp")
+          print("Animated shark pool card installed")
+          PY
+
       - name: Build Android APK
         shell: bash
         run: |
