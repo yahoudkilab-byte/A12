@@ -123,6 +123,8 @@ jobs:
           import pathlib, sys
           p = pathlib.Path(sys.argv[1])
           s = p.read_text()
+          if "import androidx.compose.ui.draw.clip" not in s:
+              s = s.replace("package com.agon.app.ui.screens" + chr(10), "package com.agon.app.ui.screens" + chr(10) + chr(10) + "import androidx.compose.ui.draw.clip" + chr(10), 1)
           s = s.replace('size.minDimension', 'minOf(size.width, size.height)')
           s = s.replace('})' + chr(10) + '        Surface(', '}' + chr(10) + '        Surface(')
           import re
