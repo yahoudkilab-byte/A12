@@ -391,6 +391,7 @@ jobs:
           if "private fun TaskFoldersWheel(" not in t:
               imports = [
                   "import androidx.compose.foundation.Canvas",
+                  "import androidx.compose.material3.Surface",
                   "import androidx.compose.foundation.gestures.detectTapGestures",
                   "import androidx.compose.foundation.layout.offset",
                   "import androidx.compose.ui.input.pointer.pointerInput",
@@ -510,7 +511,7 @@ jobs:
                               if (folders.isEmpty()) return@detectTapGestures
                               val dx = point.x - size.width / 2f
                               val dy = point.y - size.height / 2f
-                              if (kotlin.math.sqrt(dx*dx + dy*dy) < size.minDimension * .22f) return@detectTapGestures
+                              if (kotlin.math.sqrt(dx*dx + dy*dy) < minOf(size.width, size.height) * .22f) return@detectTapGestures
                               val angle = (atan2(dy, dx) * 180.0 / PI + 90.0 + 360.0) % 360.0
                               val index = (angle / (360.0 / folders.size)).toInt().coerceIn(0, folders.lastIndex)
                               onSelect(folders[index].id)
