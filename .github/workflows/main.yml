@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - master
+      - build-51-folder-lock
 
 permissions:
   contents: read
@@ -313,6 +314,161 @@ jobs:
           s = s.replace(dialog_anchor, move_dialog + dialog_anchor, 1)
           p.write_text(s)
           print("Applied radial wheel and folder-only app visibility changes:", p)
+          PY
+
+      - name: Add PIN-protected locks to radial app folders
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="\${{ steps.project.outputs.dir }}"
+          python3 - "$DIR" <<'PY'
+          import pathlib, sys
+          root = pathlib.Path(sys.argv[1]) / "app/src/main/java/com/agon/app"
+          models = root / "data/Models.kt"
+          coin = root / "data/CoinBank.kt"
+          screen = root / "ui/screens/AppDrawerScreen.kt"
+
+          m = models.read_text()
+          folder_field = "    val folders: List<Folder> = emptyList(),"
+          if "val lockedFolderIds:" not in m:
+              if folder_field not in m:
+                  raise SystemExit("AppState folders field missing")
+              m = m.replace(folder_field, folder_field + "\n    val lockedFolderIds: List<String> = emptyList(),", 1)
+              models.write_text(m)
+
+          c = coin.read_text()
+          if "fun setFolderLocked(" not in c:
+              anchor = "    fun createFolder(name: String) {"
+              method = """    fun setFolderLocked(id: String, locked: Boolean): Boolean =
+              if (_state.value.securityMode) false else tx { s ->
+                  if (s.folders.none { it.id == id }) null
+                  else s.copy(lockedFolderIds = if (locked) (s.lockedFolderIds - id) + id else s.lockedFolderIds - id)
+              }
+
+          """
+              if anchor not in c:
+                  raise SystemExit("CoinBank createFolder anchor missing")
+              c = c.replace(anchor, method + anchor, 1)
+              coin.write_text(c)
+
+          s = screen.read_text()
+          state_anchor = "    var editingFolderApp by remember { mutableStateOf<AppEntry?>(null) }"
+          state_add = """    var folderPinDialog by remember { mutableStateOf(false) }
+              var folderPin by remember { mutableStateOf("") }
+              var pendingFolderId by remember { mutableStateOf<String?>(null) }
+              var pendingFolderAction by remember { mutableStateOf("open") }
+              var showFolderPinNotice by remember { mutableStateOf(false) }"""
+          if "var folderPinDialog" not in s:
+              if state_anchor not in s:
+                  raise SystemExit("App drawer folder state anchor missing")
+              s = s.replace(state_anchor, state_anchor + "\n" + state_add, 1)
+
+          old_select = "                onSelect = { selectedFolderId = it },"
+          new_select = """                onSelect = { folderId ->
+                      val folder = state.folders.firstOrNull { it.id == folderId }
+                      if (folderId != null && folderId in state.lockedFolderIds) {
+                          pendingFolderId = folderId
+                          pendingFolderAction = "open"
+                          folderPin = ""
+                          folderPinDialog = true
+                      } else {
+                          selectedFolderId = folderId
+                      }
+                  },"""
+          if old_select in s:
+              s = s.replace(old_select, new_select, 1)
+          elif "pendingFolderAction = \"open\"" not in s:
+              raise SystemExit("FolderWheel onSelect callback missing")
+
+          call_anchor = "                folders = state.folders,"
+          if "lockedFolderIds = state.lockedFolderIds.toSet()" not in s:
+              if call_anchor not in s:
+                  raise SystemExit("FolderWheel invocation missing")
+              s = s.replace(call_anchor, call_anchor + "\n                lockedFolderIds = state.lockedFolderIds.toSet(),\n                onToggleFolderLock = { folderId ->\n                    if (folderId in state.lockedFolderIds) {\n                        pendingFolderId = folderId\n                        pendingFolderAction = \"unlock\"\n                        folderPin = \"\"\n                        folderPinDialog = true\n                    } else if (CoinBank.hasHiddenPin()) {\n                        CoinBank.setFolderLocked(folderId, true)\n                    } else {\n                        showFolderPinNotice = true\n                    }\n                },", 1)
+
+          dialog_anchor = "    nameDialog?.let { (id, initial) ->"
+          dialogs = """    if (folderPinDialog) AlertDialog(
+              onDismissRequest = { folderPinDialog = false; folderPin = ""; pendingFolderId = null },
+              containerColor = Graphite,
+              title = { Text("Hidden Apps PIN", color = Gold) },
+              text = {
+                  OutlinedTextField(
+                      value = folderPin,
+                      onValueChange = { folderPin = it.filter(Char::isDigit).take(12) },
+                      label = { Text("Enter the same PIN used by Hidden Apps") },
+                      singleLine = true,
+                  )
+              },
+              confirmButton = {
+                  TextButton(onClick = {
+                      val id = pendingFolderId
+                      if (id != null && CoinBank.verifyHiddenPin(folderPin)) {
+                          if (pendingFolderAction == "unlock") CoinBank.setFolderLocked(id, false)
+                          selectedFolderId = id
+                          folderPinDialog = false
+                          folderPin = ""
+                          pendingFolderId = null
+                      } else {
+                          folderPin = ""
+                      }
+                  }) { Text("Unlock", color = Gold) }
+              },
+              dismissButton = {
+                  TextButton(onClick = { folderPinDialog = false; folderPin = ""; pendingFolderId = null }) {
+                      Text("Cancel", color = Ivory)
+                  }
+              },
+          )
+
+          if (showFolderPinNotice) AlertDialog(
+              onDismissRequest = { showFolderPinNotice = false },
+              containerColor = Graphite,
+              title = { Text("Hidden Apps PIN required", color = Gold) },
+              text = { Text("Set a PIN in Hidden Apps before locking folders.", color = Ivory) },
+              confirmButton = { TextButton(onClick = { showFolderPinNotice = false }) { Text("OK", color = Gold) } },
+          )
+
+          """
+          if "if (folderPinDialog) AlertDialog(" not in s:
+              if dialog_anchor not in s:
+                  raise SystemExit("Folder dialogs insertion anchor missing")
+              s = s.replace(dialog_anchor, dialogs + dialog_anchor, 1)
+
+          signature_anchor = "    folders: List<Folder>,"
+          if "lockedFolderIds: Set<String>" not in s:
+              if signature_anchor not in s:
+                  raise SystemExit("FolderWheel signature missing")
+              s = s.replace(signature_anchor, signature_anchor + "\n    lockedFolderIds: Set<String>,\n    onToggleFolderLock: (String) -> Unit,", 1)
+
+          wheel_anchor = '                          Text(\n                              "All apps",'
+          lock_row = """                          folders.forEach { folder ->
+                              Text(
+                                  if (folder.id in lockedFolderIds) "🔒" else "🔓",
+                                  color = if (folder.id in lockedFolderIds) Gold else Ivory,
+                                  modifier = Modifier.clickable(enabled = enabled) { onToggleFolderLock(folder.id) }
+                                      .background(Graphite.copy(alpha = .65f), RoundedCornerShape(10.dp))
+                                      .padding(horizontal = 7.dp, vertical = 5.dp),
+                              )
+                          }
+          """
+          if "onToggleFolderLock(folder.id)" not in s:
+              if wheel_anchor not in s:
+                  raise SystemExit("FolderWheel All apps control missing")
+              s = s.replace(wheel_anchor, lock_row + wheel_anchor, 1)
+
+          header_anchor = '                            Text(folders.firstOrNull { it.id == selectedFolderId }?.name ?: "Apps", color = Gold, fontSize = 20.sp, modifier = Modifier.weight(1f))'
+          header_add = """                            val currentFolderLocked = selectedFolderId in lockedFolderIds
+                                      TextButton(onClick = { selectedFolderId?.let(onToggleFolderLock) }, enabled = enabled) {
+                                          Text(if (currentFolderLocked) "🔒 Unlock" else "🔓 Lock", color = Gold)
+                                      }
+          """
+          if "currentFolderLocked" not in s:
+              if header_anchor not in s:
+                  raise SystemExit("Folder dialog header missing")
+              s = s.replace(header_anchor, header_anchor + "\n" + header_add, 1)
+
+          screen.write_text(s)
+          print("Added per-folder lock controls using the Hidden Apps PIN")
           PY
 
       - name: Inspect app drawer and app-list source
