@@ -2558,6 +2558,22 @@ jobs:
           print("Completed tasks are moved below active tasks. Schedule.period automatically makes recurring tasks active again when their next period begins; one-time tasks remain in the completed section.")
           PY
 
+      - name: Diagnose remaining app-tap screen after all source patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          ROOT="$DIR/app/src/main/java/com/agon/app"
+          for FILE in "$ROOT/MainActivity.kt" "$ROOT/ui/screens/AppDrawerScreen.kt" "$ROOT/ui/screens/TasksScreen.kt" "$ROOT/enforcement/Enforcer.kt" "$ROOT/enforcement/GuardService.kt"; do
+            echo "===== SOURCE: $FILE ====="
+            if [ -f "$FILE" ]; then
+              grep -n -C 8 -E 'onLaunch|launchTarget|actionTarget|AppCatalog\.launch|startActivity|AlertDialog|Dialog\(|Dialog\s*\{|showDialog|launch.*dialog|confirm|confirmation|overlay|blocked|insufficient|balance' "$FILE" || true
+            else echo "MISSING"; fi
+          done
+          echo "===== ALL LAUNCH CONFIRMATION REFERENCES ====="
+          grep -RIn -C 5 -E 'launchTarget|onLaunch.*=|AlertDialog|Dialog\(|showDialog|launch.*confirm|confirm.*launch|AppCatalog\.launch' "$ROOT" --include='*.kt' || true
+          echo "===== END APP-TAP DIAGNOSTICS ====="
+
       - name: Build Android APK
         shell: bash
         run: |
