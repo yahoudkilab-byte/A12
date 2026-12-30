@@ -3211,6 +3211,16 @@ jobs:
           grep -n -A 4 -B 3 'Search applications' "$FILE"
           grep -n -A 3 -B 2 '^ *FolderWheel(' "$FILE" | head -n 12
 
+      - name: Diagnose final Applications screen Kotlin placement
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          FILE="$DIR/app/src/main/java/com/agon/app/ui/screens/AppDrawerScreen.kt"
+          echo "===== APP DRAWER LINES 255-320 ====="
+          nl -ba "$FILE" | sed -n '255,320p'
+          echo "===== END APP DRAWER DIAGNOSTICS ====="
+
       - name: Verify folder wheel relocation without unsafe layout edits
         shell: bash
         run: |
