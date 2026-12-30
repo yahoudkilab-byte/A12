@@ -3172,11 +3172,22 @@ jobs:
           p = pathlib.Path(sys.argv[1])
           s = p.read_text()
           old = "Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {"
-          new = "Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {"
+          new = "Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {"
           if s.count(old) != 1:
               raise SystemExit(f"Expected one FolderWheel outer Column anchor, found {s.count(old)}")
-          p.write_text(s.replace(old, new, 1))
-          print("Folder wheel anchored to the bottom of the screen.")
+          s = s.replace(old, new, 1)
+          # The wheel is the final child of the root Column. A weighted spacer
+          # before it reserves the remaining vertical space and pushes it down.
+          wheel = "FolderWheel("
+          if s.count(wheel) != 1:
+              raise SystemExit(f"Expected one FolderWheel invocation after relocation, found {s.count(wheel)}")
+          pos = s.index(wheel)
+          line_start = s.rfind("\n", 0, pos) + 1
+          indent = s[line_start:pos]
+          if "Spacer(Modifier.weight(1f))" not in s[:pos]:
+              s = s[:line_start] + indent + "Spacer(Modifier.weight(1f))\n" + s[line_start:]
+          p.write_text(s)
+          print("Folder wheel placed at the bottom using a weighted spacer in the root Column.")
           PY
           grep -n -A 4 -B 2 'align(Alignment.BottomCenter)' "$FILE"
 
