@@ -2379,6 +2379,29 @@ jobs:
           print("Removed standalone Enable Break UI and reminder; Coin Monster remains intact.")
           PY
 
+      - name: Inspect app launch screens and click handlers
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          ROOT="$DIR/app/src/main/java/com/agon/app"
+          echo "===== MAIN ACTIVITY LAUNCH AND DIALOG CODE ====="
+          MAIN="$ROOT/MainActivity.kt"
+          if [ -f "$MAIN" ]; then
+            grep -n -C 7 -E 'launchTarget|actionTarget|onLaunch|AppCatalog\.launch|AlertDialog|Dialog\(' "$MAIN" || true
+          else echo "MainActivity.kt missing"; fi
+          echo "===== APP DRAWER CLICK AND DIALOG CODE ====="
+          DRAWER="$ROOT/ui/screens/AppDrawerScreen.kt"
+          if [ -f "$DRAWER" ]; then
+            grep -n -C 6 -E 'onLaunch|onClick|AlertDialog|Dialog\(|launchTarget|actionTarget|CoinBank|balance\(' "$DRAWER" || true
+          else echo "AppDrawerScreen.kt missing"; fi
+          echo "===== ENFORCER APP-BLOCKING CODE ====="
+          ENFORCER="$ROOT/enforcement/Enforcer.kt"
+          if [ -f "$ENFORCER" ]; then
+            grep -n -C 5 -E 'launch|block|blocked|balance|Coins|overlay|Dialog' "$ENFORCER" || true
+          else echo "Enforcer.kt missing"; fi
+          echo "===== END APP LAUNCH DIAGNOSTICS ====="
+
       - name: Build Android APK
         shell: bash
         run: |
