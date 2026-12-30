@@ -3109,6 +3109,58 @@ jobs:
           echo "===== SEARCH / WHEEL / LAYOUT REFERENCES ====="
           grep -RIn -C 6 -E 'Search applications|All apps|FolderWheel|folder.*wheel|wheel.*folder|ApplicationsScreen|imePadding|adjustResize|BringIntoView|WindowInsets|LazyVerticalGrid|KeyboardOptions|keyboardActions' "$ROOT" --include='*.kt' | head -n 1600 || true
           echo "===== END APPLICATIONS DIAGNOSTICS ====="
+      - name: Put application results above the folder wheel in the Applications screen
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          FILE="$DIR/app/src/main/java/com/agon/app/ui/screens/AppDrawerScreen.kt"
+          test -f "$FILE"
+          python3 - "$FILE" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          start = s.find("            FolderWheel(")
+          if start < 0:
+              raise SystemExit("FolderWheel call not found; refusing unsafe layout edit")
+          # Extract the complete composable invocation using balanced parentheses.
+          depth = 0
+          in_string = False
+          escaped = False
+          end = None
+          for i in range(start, len(s)):
+              ch = s[i]
+              if in_string:
+                  if escaped: escaped = False
+                  elif ch == "\\": escaped = True
+                  elif ch == '"': in_string = False
+                  continue
+              if ch == '"':
+                  in_string = True
+              elif ch == '(':
+                  depth += 1
+              elif ch == ')':
+                  depth -= 1
+                  if depth == 0:
+                      end = i + 1
+                      break
+          if end is None:
+              raise SystemExit("Unbalanced FolderWheel invocation")
+          block = s[start:end]
+          if s.count("            FolderWheel(") != 1:
+              raise SystemExit("Multiple FolderWheel calls; refusing ambiguous edit")
+          # Place the wheel after the app-results when block, at the bottom of the main Column.
+          marker = "\n    }\n\n    if (unlockDialog)"
+          if s.count(marker) != 1:
+              raise SystemExit("Could not locate the unique end of Applications main Column")
+          s = s[:start] + s[end:]
+          pos = s.index(marker)
+          s = s[:pos] + "\n\n" + block + s[pos:]
+          p.write_text(s)
+          print("Applications list and search results now render before the folder wheel; the wheel is below the apps and no longer pushes search results under the keyboard.")
+          PY
+          grep -n -A 6 -B 4 'FolderWheel(' "$FILE" | head -n 30
+          grep -n -A 8 -B 5 'else -> LazyVerticalGrid' "$FILE" | head -n 35
       - name: Build Android APK
         shell: bash
         run: |
