@@ -3160,6 +3160,57 @@ jobs:
           grep -n -A 5 -B 4 'FolderWheel(' "$FILE" | head -n 25
           grep -n -A 6 -B 4 'if (unlockDialog' "$FILE" | head -n 20
 
+      - name: Move application search field to the bottom of the drawer
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          FILE="$DIR/app/src/main/java/com/agon/app/ui/screens/AppDrawerScreen.kt"
+          test -f "$FILE"
+          python3 - "$FILE" <<'PY'
+          import pathlib, re, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          marker = 'placeholder = { Text("Search applications", color = Muted) }'
+          if s.count(marker) != 1:
+              raise SystemExit(f"Expected one application search field, found {s.count(marker)}")
+          marker_at = s.index(marker)
+          start = s.rfind("OutlinedTextField(", 0, marker_at)
+          if start < 0:
+              raise SystemExit("Could not locate the search field start")
+          depth = 0
+          in_string = False
+          escaped = False
+          end = None
+          for i in range(start, len(s)):
+              ch = s[i]
+              if in_string:
+                  if escaped: escaped = False
+                  elif ch == "\\\\": escaped = True
+                  elif ch == '"': in_string = False
+                  continue
+              if ch == '"': in_string = True
+              elif ch == '(': depth += 1
+              elif ch == ')':
+                  depth -= 1
+                  if depth == 0:
+                      end = i + 1
+                      break
+          if end is None:
+              raise SystemExit("Search field has unbalanced parentheses")
+          block = s[start:end]
+          s = s[:start] + s[end:]
+          # Place search after the app results and folder wheel, at the end of the drawer layout.
+          m = re.search(r'(?m)^(\\s*})\\s*\\n\\s*(?=if \\(unlockDialog)', s)
+          if not m:
+              raise SystemExit("Could not identify the drawer layout closing brace before unlock dialog")
+          s = s[:m.start()] + block + "\\n" + s[m.start():]
+          p.write_text(s)
+          print("Moved the unique application search field to the bottom of the drawer layout.")
+          PY
+          grep -n -A 4 -B 3 'Search applications' "$FILE"
+          grep -n -A 3 -B 2 '^ *FolderWheel(' "$FILE" | head -n 12
+
       - name: Verify folder wheel relocation without unsafe layout edits
         shell: bash
         run: |
