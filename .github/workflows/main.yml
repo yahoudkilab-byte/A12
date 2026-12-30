@@ -1284,17 +1284,13 @@ jobs:
                           )
                       } else {
                           androidx.compose.material3.Button(
-                              onClick = {
-                                  if (CoinBank.stopMonsterWithCoins()) {
-                                      // The 50-Coin payment pauses the monster for exactly one hour.
-                                  }
-                              },
+                              onClick = { CoinBank.stopMonsterWithCoins() },
                               enabled = CoinBank.balance(state) >= 50,
                               modifier = Modifier.padding(start = 4.dp).width(76.dp),
                               contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
                           ) {
                               Text(
-                                  if (CoinBank.balance(state) >= 50) "دفع\n50 كوين" else "رصيد\nغير كافٍ",
+                                  if (CoinBank.balance(state) >= 50) "دفع 50" else "رصيد غير كافٍ",
                                   fontSize = 10.sp,
                                   lineHeight = 12.sp,
                                   textAlign = androidx.compose.ui.text.style.TextAlign.Center,
