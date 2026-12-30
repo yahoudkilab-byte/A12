@@ -73,6 +73,63 @@ jobs:
           grep -R -n -C 3 -E 'MeferesAccessibilityService|BIND_ACCESSIBILITY_SERVICE|accessibilityService|accessibility' "$ROOT/AndroidManifest.xml" "$ROOT/res" 2>/dev/null || true
           echo "===== END SOURCE INSPECTION ====="
 
+      - name: Fix daily usage calculation using foreground events
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          FILE="$DIR/app/src/main/java/com/agon/app/ui/screens/HomeScreen.kt"
+          test -f "$FILE"
+          python3 - "$FILE" <<'PY'
+          import pathlib, re, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          pattern = r'private fun dailyUsageMillis\(context: Context\): Long\s*\{.*?\n\}'
+          replacement = r'''private fun dailyUsageMillis(context: Context): Long {
+              return try {
+                  val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+                  val start = java.util.Calendar.getInstance().apply {
+                      set(java.util.Calendar.HOUR_OF_DAY, 0)
+                      set(java.util.Calendar.MINUTE, 0)
+                      set(java.util.Calendar.SECOND, 0)
+                      set(java.util.Calendar.MILLISECOND, 0)
+                  }.timeInMillis
+                  val now = System.currentTimeMillis()
+                  val events = manager.queryEvents(start, now)
+                  val event = android.app.usage.UsageEvents.Event()
+                  val activeSince = mutableMapOf<String, Long>()
+                  var total = 0L
+                  while (events.hasNextEvent()) {
+                      events.getNextEvent(event)
+                      val pkg = event.packageName ?: continue
+                      when (event.eventType) {
+                          android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND,
+                          android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED -> {
+                              if (!activeSince.containsKey(pkg)) activeSince[pkg] = event.timeStamp
+                          }
+                          android.app.usage.UsageEvents.Event.MOVE_TO_BACKGROUND,
+                          android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED,
+                          android.app.usage.UsageEvents.Event.ACTIVITY_STOPPED -> {
+                              val began = activeSince.remove(pkg)
+                              if (began != null && event.timeStamp > began) {
+                                  total += event.timeStamp - began
+                              }
+                          }
+                      }
+                  }
+                  activeSince.values.forEach { began ->
+                      if (now > began) total += now - began
+                  }
+                  total.coerceAtLeast(0L)
+              } catch (_: Throwable) { 0L }
+          }'''
+          updated, count = re.subn(pattern, lambda _: replacement, s, count=1, flags=re.S)
+          if count != 1:
+              raise SystemExit("Could not uniquely locate dailyUsageMillis() in HomeScreen.kt")
+          p.write_text(updated)
+          print("Daily usage now sums today's foreground intervals from UsageEvents, rather than daily aggregate buckets.")
+          PY
+
       - name: Detect Android project
         id: project
         shell: bash
