@@ -2858,6 +2858,18 @@ jobs:
           grep -n -A 26 -B 3 -E 'systemPickerActive|onForegroundActivity\(pkg: String,|pickerSession' "$ENFORCER"
           grep -n -A 12 -B 4 -E 'isSystemPicker|onForegroundActivity\(pkg, cls\)' "$SERVICE"
 
+      - name: Inspect Coin Monster activation timer and overlay architecture
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          ROOT="$DIR/app/src/main/java/com/agon/app"
+          echo "===== MONSTER AND COUNTDOWN REFERENCES ====="
+          grep -RIn -C 5 -E 'Monster|monster|cooldown|activation|activateAt|next.*monster|remaining.*time|countdown|30.*min|30_000|1800000' "$ROOT" --include='*.kt' | head -n 900 || true
+          echo "===== OVERLAY IMPLEMENTATION ====="
+          grep -RIn -C 8 -E 'class .*Overlay|WindowManager|TYPE_APPLICATION_OVERLAY|overlay.*show|fun show\(' "$ROOT" --include='*.kt' | head -n 500 || true
+          echo "===== END MONSTER DIAGNOSTICS ====="
+
       - name: Build Android APK
         shell: bash
         run: |
