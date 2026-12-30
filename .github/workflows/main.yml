@@ -1497,7 +1497,8 @@ jobs:
               m = m.replace(anchor, anchor + additions, 1)
               models.write_text(m)
 
-          c = coin.read_text()          old_unlock = '''    fun monsterUnlock(now: Long = System.currentTimeMillis()) = tx { s ->
+          c = coin.read_text()
+          old_unlock = '''    fun monsterUnlock(now: Long = System.currentTimeMillis()) = tx { s ->
                   val rested = s.monsterRestSince > 0L && now - s.monsterRestSince >= MONSTER_REST_MS
                   val base = if (rested) s.copy(
                       monsterActiveMs = 0L, monsterChargedMinutes = 0,
