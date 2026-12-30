@@ -3160,7 +3160,7 @@ jobs:
           grep -n -A 5 -B 4 'FolderWheel(' "$FILE" | head -n 25
           grep -n -A 6 -B 4 'if (unlockDialog' "$FILE" | head -n 20
 
-      - name: Lower the folder wheel below the application search area
+      - name: Anchor the relocated folder wheel to the bottom of the app drawer
         shell: bash
         run: |
           set -euo pipefail
@@ -3168,29 +3168,22 @@ jobs:
           FILE="$DIR/app/src/main/java/com/agon/app/ui/screens/AppDrawerScreen.kt"
           test -f "$FILE"
           python3 - "$FILE" <<'PY'
-          import pathlib, re, sys
+          import pathlib, sys
           p = pathlib.Path(sys.argv[1])
           s = p.read_text()
           old = "Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {"
-          new = "Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {"
+          new = "Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {"
           if s.count(old) != 1:
-              raise SystemExit(f"Expected one FolderWheel outer Column anchor, found {s.count(old)}")
+              raise SystemExit(f"Expected one relocated FolderWheel outer Column, found {s.count(old)}")
           s = s.replace(old, new, 1)
-          # The wheel is the final child of the root Column. A weighted spacer
-          # before it reserves the remaining vertical space and pushes it down.
-          # Match the invocation line only; the function declaration is also named FolderWheel.
-          starts = [m.start() for m in re.finditer(r'(?m)^\s{12}FolderWheel\(', s)]
-          if len(starts) != 1:
-              raise SystemExit(f"Expected one indented FolderWheel invocation after relocation, found {len(starts)}")
-          pos = starts[0]
-          line_start = s.rfind("\n", 0, pos) + 1
-          indent = s[line_start:pos]
-          if "Spacer(Modifier.weight(1f))" not in s[:pos]:
-              s = s[:line_start] + indent + "Spacer(Modifier.weight(1f))\n" + s[line_start:]
+          if "Spacer(Modifier.weight(1f))" in s:
+              s = s.replace("Spacer(Modifier.weight(1f))", "", 1)
+          if "FolderWheel(" not in s:
+              raise SystemExit("FolderWheel invocation missing")
           p.write_text(s)
-          print("Folder wheel placed at the bottom using a weighted spacer in the root Column.")
+          print("Anchored the folder wheel at the bottom of the parent Box; removed invalid weighted spacer.")
           PY
-          grep -n -A 4 -B 2 'Spacer(Modifier.weight(1f))' "$FILE"
+          grep -n -A 3 -B 2 'Alignment.BottomCenter' "$FILE"
           grep -n -A 3 -B 2 '^ *FolderWheel(' "$FILE"
 
       - name: Build Android APK
