@@ -2558,7 +2558,7 @@ jobs:
           print("Completed tasks are moved below active tasks. Schedule.period automatically makes recurring tasks active again when their next period begins; one-time tasks remain in the completed section.")
           PY
 
-      - name: Remove app launch chooser and open selected apps directly
+      - name: Remove app action chooser and open apps directly
         shell: bash
         run: |
           set -euo pipefail
@@ -2567,33 +2567,36 @@ jobs:
           import pathlib, sys
           main = pathlib.Path(sys.argv[1]) / "app/src/main/java/com/agon/app/MainActivity.kt"
           s = main.read_text()
+          lines = s.splitlines(keepends=True)
 
-          # Remove only the app-launch consumption sheet, not other dialogs or sheets.
-          s = s.replace('    var launchTarget by remember { mutableStateOf<AppEntry?>(null) }\\n', '')
-          s = s.replace('            launchTarget = null\\n', '')
-          s = s.replace(' { nav.popBackStack("home", false); launchTarget = null; actionTarget = null }',
-                        ' { nav.popBackStack("home", false); actionTarget = null }')
+          # Remove the obsolete chooser state and its reset assignments.
+          lines = [line for line in lines
+                   if "var launchTarget by remember" not in line
+                   and "var actionTarget by remember" not in line
+                   and "launchTarget = null" not in line
+                   and "actionTarget = null" not in line]
+          s = "".join(lines)
 
-          start = s.find('    launchTarget?.let { app ->')
-          end = s.find('    actionTarget?.let { app ->', start)
-          if start >= 0 and end > start:
+          # Remove only the app action sheet invocation; leave unrelated dialogs intact.
+          start = s.find("    actionTarget?.let { app ->")
+          if start >= 0:
+              end_marker = "    }"
+              end = s.find(end_marker, start)
+              if end < 0:
+                  raise SystemExit("Could not safely locate the end of AppActionsSheet invocation")
+              end += len(end_marker)
+              if end < len(s) and s[end:end+1] == "\\n":
+                  end += 1
               s = s[:start] + s[end:]
-          elif start >= 0:
-              raise SystemExit("App launch chooser block has no safe end marker")
-          elif 'ConsumptionChooser(' in s:
-              raise SystemExit("ConsumptionChooser remains; refusing broad removal")
 
-          old = 'onOpen = { actionTarget = null; launchTarget = app }'
-          new = 'onOpen = { actionTarget = null; if (!AppCatalog.launch(ctx, app.pkg)) notify("Could not open ${app.label}") }'
-          if old in s:
-              s = s.replace(old, new, 1)
-          elif 'onOpen = { actionTarget = null; if (!AppCatalog.launch(ctx, app.pkg))' not in s:
-              raise SystemExit("AppActionsSheet open callback did not match expected source")
+          # Long-pressing an app now launches it too; it no longer opens an intermediate chooser.
+          s = s.replace("onLongPress = { if (!state.securityMode) actionTarget = it }",
+                        "onLongPress = { if (!state.securityMode) AppCatalog.launch(ctx, it.pkg) }")
 
-          if 'launchTarget' in s or 'ConsumptionChooser(' in s:
-              raise SystemExit("App launch chooser references remain after patch")
+          if "launchTarget" in s or "actionTarget" in s or "AppActionsSheet(" in s:
+              raise SystemExit("App action chooser references remain after targeted removal")
           main.write_text(s)
-          print("Removed the app launch chooser; app actions now open apps directly. Other dialogs and coin enforcement are unchanged.")
+          print("Removed the intermediate app action chooser. App taps and long-presses launch directly; unrelated dialogs and coin enforcement are unchanged.")
           PY
 
       - name: Diagnose remaining app-tap screen after all source patches
