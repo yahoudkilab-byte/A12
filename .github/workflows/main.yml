@@ -2133,17 +2133,6 @@ jobs:
               anchor = "        Enforcer.attach(this)"
               if anchor not in g: raise SystemExit("GuardService Enforcer.attach anchor missing")
               g = g.replace(anchor, anchor + "\n        monsterHandler.post(monsterCheck)", 1)
-              destroy = """
-              override fun onDestroy() {
-                  monsterHandler.removeCallbacks(monsterCheck)
-                  monsterOverlay.hide()
-                  super.onDestroy()
-              }
-
-              """
-              anchor = "    companion object {"
-              if anchor not in g: raise SystemExit("GuardService companion object anchor missing")
-              g = g.replace(anchor, destroy + anchor, 1)
               service.write_text(g)
 
           # The launcher dialog remains only as a fallback when overlay permission is absent.
