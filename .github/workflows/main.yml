@@ -2998,6 +2998,17 @@ jobs:
           grep -n -A 4 -B 3 'monsterCountdownOverlay' "$SERVICE"
           test -s "$ROOT/MonsterCountdownOverlay.kt"
 
+      - name: Diagnose Daily Spin wheel animation and prize reveal timing
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          ROOT="$DIR/app/src/main/java/com/agon/app"
+          echo "===== DAILY SPIN FILES ====="
+          find "$ROOT" -type f -name '*.kt' | grep -Ei 'spin|wheel|reward|coin' || true
+          echo "===== DAILY SPIN ANIMATION AND REWARD REFERENCES ====="
+          grep -RIn -C 7 -E 'Daily Spin|dailySpin|daily_spin|spinCoins|spin.*reward|reward.*spin|ACTIVE SPIN|Spin Coins|animateFloat|Animatable|animate.*rotation|rotationZ|graphicsLayer|LaunchedEffect|rememberInfiniteTransition|spin.*angle|rotation.*spin' "$ROOT" --include='*.kt' | head -n 1400 || true
+          echo "===== END SPIN DIAGNOSTICS ====="
       - name: Build Android APK
         shell: bash
         run: |
