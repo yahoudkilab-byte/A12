@@ -2460,7 +2460,7 @@ jobs:
               anchor = "    val monsterCoinsSpent: Int = 0,"
               if anchor not in m:
                   raise SystemExit("Could not locate monster state field in Models.kt")
-              m = m.replace(anchor, anchor + "\\n" + field, 1)
+              m = m.replace(anchor, anchor + "\n" + field, 1)
               models.write_text(m)
 
           c = coin.read_text()
