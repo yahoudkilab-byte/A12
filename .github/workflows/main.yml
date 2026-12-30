@@ -57,6 +57,22 @@ jobs:
             fi
           done < <(find . -type f -iname "*.zip" -not -path "./.git/*" -print0)
 
+      - name: Inspect power-menu detection and coin debit sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="$(find . -type f \( -name settings.gradle -o -name settings.gradle.kts \) -not -path "*/.git/*" -not -path "*/.gradle/*" -print -quit | xargs dirname)"
+          ROOT="$DIR/app/src/main"
+          echo "===== ACCESSIBILITY SERVICE ====="
+          SERVICE="$ROOT/java/com/agon/app/enforcement/MeferesAccessibilityService.kt"
+          if [ -f "$SERVICE" ]; then sed -n '1,280p' "$SERVICE"; else echo "SERVICE FILE MISSING"; fi
+          echo "===== COIN BANK DEBIT API ====="
+          COIN="$ROOT/java/com/agon/app/data/CoinBank.kt"
+          if [ -f "$COIN" ]; then grep -n -C 5 -E 'fun debit|debit\(|fun balance|fun tx|ledger|transaction' "$COIN" || true; else echo "COIN BANK FILE MISSING"; fi
+          echo "===== ACCESSIBILITY DECLARATIONS ====="
+          grep -R -n -C 3 -E 'MeferesAccessibilityService|BIND_ACCESSIBILITY_SERVICE|accessibilityService|accessibility' "$ROOT/AndroidManifest.xml" "$ROOT/res" 2>/dev/null || true
+          echo "===== END SOURCE INSPECTION ====="
+
       - name: Detect Android project
         id: project
         shell: bash
