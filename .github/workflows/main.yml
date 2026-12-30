@@ -2148,41 +2148,53 @@ jobs:
           set -euo pipefail
           DIR="${{ steps.project.outputs.dir }}"
           python3 - "$DIR" <<'PY'
-          import pathlib, re, sys
+          import pathlib, sys
+
           home = pathlib.Path(sys.argv[1]) / "app/src/main/java/com/agon/app/ui/screens/HomeScreen.kt"
           if not home.exists():
               raise SystemExit("HomeScreen.kt not found")
-          h = home.read_text()
+          lines = home.read_text().splitlines(keepends=True)
 
-          # Remove the separate Break Mode toggle row. Use single-escaped regex tokens.
-          pattern = re.compile(
-              r'(?m)^                    Row\(verticalAlignment = Alignment\.CenterVertically\) \{\n'
-              r'                        Column\(Modifier\.weight\(1f\)\) \{\n'
-              r'                            Text\("Break Mode".*?'
-              r'                    \}\n',
-              re.S
-          )
-          h, removed = pattern.subn("", h, count=1)
-          if removed != 1:
-              raise SystemExit("Could not safely locate the standalone Enable Break row")
+          def remove_indented_block(lines, start_index, expected_indent, description):
+              # Kotlin block's matching closing brace is the first standalone brace
+              # at the same indentation as its declaration.
+              for end_index in range(start_index + 1, len(lines)):
+                  line = lines[end_index]
+                  if line.strip() == "}" and len(line) - len(line.lstrip()) == expected_indent:
+                      return lines[:start_index] + lines[end_index + 1:]
+              raise SystemExit("Could not find matching closing brace for " + description)
 
-          # Remove the old one-hour usage reminder; retain Coin Monster rest controls.
-          effect = re.compile(
-              r'(?ms)^    LaunchedEffect\(usageMs, state\.breakEnabled, state\.activeMode, dayKey\) \{.*?^    \}\n'
-          )
-          h, effect_removed = effect.subn("", h, count=1)
-          if effect_removed != 1:
-              raise SystemExit("Could not safely locate the standalone Break reminder effect")
+          # Locate the exact Break Mode row by its unique label, then remove only
+          # the nearest enclosing Row and its matching closing brace.
+          label_index = next((i for i, line in enumerate(lines) if 'Text("Break Mode"' in line), -1)
+          if label_index < 0:
+              raise SystemExit("Standalone Break Mode label not found")
+          row_index = next((i for i in range(label_index, -1, -1)
+                            if lines[i].lstrip().startswith("Row(")), -1)
+          if row_index < 0:
+              raise SystemExit("Standalone Break Mode row start not found")
+          indent = len(lines[row_index]) - len(lines[row_index].lstrip())
+          lines = remove_indented_block(lines, row_index, indent, "Break Mode row")
 
-          # Remove the separate Break Mode dialogs.
-          start = h.find("    if (disableBreakDialog) AlertDialog(")
-          end = h.find("    modeEditor?.let { mode ->", start)
-          if start < 0 or end < 0:
-              raise SystemExit("Could not safely locate standalone Break Mode dialogs")
-          h = h[:start] + h[end:]
+          # Remove only the standalone usage-reminder LaunchedEffect.
+          effect_index = next((i for i, line in enumerate(lines)
+                               if "LaunchedEffect(usageMs, state.breakEnabled, state.activeMode, dayKey)" in line), -1)
+          if effect_index < 0:
+              raise SystemExit("Standalone Break reminder effect not found")
+          effect_indent = len(lines[effect_index]) - len(lines[effect_index].lstrip())
+          lines = remove_indented_block(lines, effect_index, effect_indent, "Break reminder effect")
 
-          home.write_text(h)
-          print("Removed standalone Enable Break feature; Coin Monster controls remain.")
+          # Remove the standalone Break Mode dialogs, stopping before the mode editor.
+          start = next((i for i, line in enumerate(lines)
+                        if line.strip() == "if (disableBreakDialog) AlertDialog("), -1)
+          end = next((i for i, line in enumerate(lines)
+                      if line.strip().startswith("modeEditor?.let { mode ->")), -1)
+          if start < 0 or end <= start:
+              raise SystemExit("Standalone Break dialogs boundary not found")
+          lines = lines[:start] + lines[end:]
+
+          home.write_text("".join(lines))
+          print("Removed standalone Enable Break UI and reminder; Coin Monster remains intact.")
           PY
 
       - name: Build Android APK
