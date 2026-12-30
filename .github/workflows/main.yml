@@ -3201,7 +3201,7 @@ jobs:
           block = s[start:end]
           s = s[:start] + s[end:]
           # Place search after the app results and folder wheel, at the end of the drawer layout.
-          m = re.search(r'(?m)^(\\s*})\\s*\\n\\s*(?=if \\(unlockDialog)', s)
+          m = re.search(r'(?m)^(\s*})\s*\n\s*(?=if \(unlockDialog)', s)
           if not m:
               raise SystemExit("Could not identify the drawer layout closing brace before unlock dialog")
           s = s[:m.start()] + block + "\\n" + s[m.start():]
