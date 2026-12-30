@@ -1274,14 +1274,32 @@ jobs:
                           )
                           Text("Consumed: ${state.monsterCoinsSpent} Coins", color = Ruby, fontSize = 11.sp)
                       }
-                  }
-                  if (state.monsterCoinsSpent > 0 || activeMs >= 30L * 60_000L || state.monsterPaidUntil > now) {
-                      androidx.compose.material3.Button(
-                          onClick = { CoinBank.stopMonsterWithCoins() },
-                          enabled = CoinBank.balance(state) >= 50,
-                          modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                      ) {
-                          Text(if (CoinBank.balance(state) >= 50) "Stop monster · Pay 50 Coins" else "Need 50 Coins to stop")
+                      if (state.monsterPaidUntil > now) {
+                          val paidLeft = (state.monsterPaidUntil - now) / 60_000L
+                          Text(
+                              "دفع · متبقي $paidLeft دقيقة",
+                              color = Gold,
+                              fontSize = 10.sp,
+                              modifier = Modifier.padding(start = 4.dp),
+                          )
+                      } else {
+                          androidx.compose.material3.Button(
+                              onClick = {
+                                  if (CoinBank.stopMonsterWithCoins()) {
+                                      // The 50-Coin payment pauses the monster for exactly one hour.
+                                  }
+                              },
+                              enabled = CoinBank.balance(state) >= 50,
+                              modifier = Modifier.padding(start = 4.dp).width(76.dp),
+                              contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                          ) {
+                              Text(
+                                  if (CoinBank.balance(state) >= 50) "دفع\n50 كوين" else "رصيد\nغير كافٍ",
+                                  fontSize = 10.sp,
+                                  lineHeight = 12.sp,
+                                  textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                              )
+                          }
                       }
                   }
               }
