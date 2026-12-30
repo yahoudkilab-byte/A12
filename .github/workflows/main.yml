@@ -2685,6 +2685,18 @@ jobs:
           PY
           grep -n -A 34 'private fun launchGate' "$FILE"
 
+      - name: Diagnose yellow floating Coins indicator
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          ROOT="$DIR/app/src/main/java/com/agon/app"
+          echo "===== FLOATING INDICATOR SOURCE REFERENCES ====="
+          grep -RIn -C 10 -E 'floating|FREE|Custom|custom|Coins|coin|minute|timer|remaining' "$ROOT" --include='*.kt' | grep -i -E -C 8 'floating|FREE|Custom|custom|timer|coin' || true
+          echo "===== OVERLAY FILES ====="
+          find "$ROOT" -type f -iname '*overlay*.kt' -o -iname '*floating*.kt' | sort
+          echo "===== END FLOATING INDICATOR DIAGNOSTICS ====="
+
       - name: Build Android APK
         shell: bash
         run: |
