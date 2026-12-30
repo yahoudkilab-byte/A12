@@ -2495,6 +2495,19 @@ jobs:
           print("Kids mode now grants one 60-minute Coin Monster pause per local calendar day.")
           PY
 
+      - name: Inspect Tasks completion and scheduling logic
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          ROOT="$DIR/app/src/main/java/com/agon/app"
+          echo "===== TASKS SCREEN ====="
+          cat "$ROOT/ui/screens/TasksScreen.kt"
+          echo "===== TASK MODEL ====="
+          grep -n -B 12 -A 45 -E 'data class TaskItem|enum class TaskType' "$ROOT/data/Models.kt" || true
+          echo "===== TASK BANK METHODS ====="
+          grep -n -B 15 -A 55 -E 'fun toggleTask|fun addTask|fun updateTask|completed|nextDue|dueAt' "$ROOT/data/CoinBank.kt" || true
+
       - name: Build Android APK
         shell: bash
         run: |
