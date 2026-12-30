@@ -3098,6 +3098,17 @@ jobs:
           PY
           grep -n -A 24 -B 3 'Pick the landing segment first' "$SPIN"
           grep -n -A 22 -B 2 'Awards the selected wheel segment' "$BANK"
+      - name: Inspect Applications screen layout and keyboard resize behavior
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          ROOT="$DIR/app/src/main/java/com/agon/app"
+          echo "===== APPLICATIONS SCREEN FILES ====="
+          find "$ROOT" -type f -name '*.kt' | grep -Ei 'app|folder|wheel|drawer|home' | head -n 200 || true
+          echo "===== SEARCH / WHEEL / LAYOUT REFERENCES ====="
+          grep -RIn -C 6 -E 'Search applications|All apps|FolderWheel|folder.*wheel|wheel.*folder|ApplicationsScreen|imePadding|adjustResize|BringIntoView|WindowInsets|LazyVerticalGrid|KeyboardOptions|keyboardActions' "$ROOT" --include='*.kt' | head -n 1600 || true
+          echo "===== END APPLICATIONS DIAGNOSTICS ====="
       - name: Build Android APK
         shell: bash
         run: |
