@@ -91,6 +91,18 @@ jobs:
           echo "Project directory: $DIR"
           echo "dir=$DIR" >> "$GITHUB_OUTPUT"
 
+      - name: Inspect zero-balance app launch enforcement
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          ROOT="$DIR/app/src/main/java/com/agon/app"
+          echo "===== ENFORCER SOURCE ====="
+          nl -ba "$ROOT/enforcement/Enforcer.kt" | sed -n '1,380p'
+          echo "===== COIN SESSION START AND GATING ====="
+          grep -n -C 12 -E 'fun startSession|StartResult|INSUFFICIENT|balance\(' "$ROOT/data/CoinBank.kt" || true
+          echo "===== APP LAUNCH SOURCES ====="
+          grep -RIn -C 5 -E 'startSession|StartResult|INSUFFICIENT|Not enough Coins|not enough|balance\(.*\).*0|balance.*<=' "$ROOT" --include="*.kt" || true
       - name: Fix daily usage calculation using foreground events
         shell: bash
         run: |
