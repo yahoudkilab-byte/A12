@@ -2732,19 +2732,13 @@ jobs:
           import pathlib, sys
           p = pathlib.Path(sys.argv[1])
           s = p.read_text()
-          old = '''        try {
-                    Settings.Secure.getString(ctx.contentResolver, "enabled_input_methods")?.split(':')?.forEach { s += it.substringBefore('/') }
-                } catch (_: Throwable) { }
-                exempt = s; exemptAt = now'''
-          new = '''        try {
-                    Settings.Secure.getString(ctx.contentResolver, "enabled_input_methods")?.split(':')?.forEach { s += it.substringBefore('/') }
-                } catch (_: Throwable) { }
-                // Android document/photo pickers are temporary system UI launched by the
-                // app being used. Do not treat them as a different app and send the user Home.
+          anchor = "        exempt = s; exemptAt = now"
+          addition = """        // Keep Android's system document/photo chooser attached to the app that opened it.
                 s += setOf(
-                    "com.android.documentsui", "com.google.android.documentsui",
-                    "com.android.providers.media", "com.google.android.providers.media.module",
-                    "com.google.android.permissioncontroller", "com.android.permissioncontroller"
+                    "com.android.documentsui",
+                    "com.google.android.documentsui",
+                    "com.android.providers.media",
+                    "com.google.android.providers.media.module"
                 )
                 val pickerIntents = listOf(
                     Intent(Intent.ACTION_OPEN_DOCUMENT),
@@ -2759,11 +2753,11 @@ jobs:
                             .forEach { s += it.activityInfo.packageName }
                     } catch (_: Throwable) { }
                 }
-                exempt = s; exemptAt = now'''
-          if old not in s:
-              raise SystemExit("Could not locate exemptSet() insertion point; no source changed")
-          p.write_text(s.replace(old, new, 1))
-          print("Android document and photo picker packages are now exempt from app-switch blocking.")
+        exempt = s; exemptAt = now"""
+          if s.count(anchor) != 1:
+              raise SystemExit("Expected exactly one exemptSet cache assignment; found %d" % s.count(anchor))
+          p.write_text(s.replace(anchor, addition, 1))
+          print("Added targeted Android document/photo picker handling.")
           PY
 
       - name: Build Android APK
