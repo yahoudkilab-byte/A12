@@ -1532,7 +1532,7 @@ jobs:
               raise SystemExit("Could not locate monster update guard")
 
           if "fun startMonsterRest(" not in c:
-              anchor = "    /** A fixed 50-Coin payment ends the current monster session. */"
+              anchor = "    /** A 50-Coin payment pauses the monster for one hour. */"
               methods = '''    /** Starts the 15-minute protected break selected from the monster prompt. */
               fun startMonsterRest(): Boolean = tx { s ->
                   if (s.monsterLastActiveAt <= 0L || s.monsterRestUntil > System.currentTimeMillis()) return@tx null
