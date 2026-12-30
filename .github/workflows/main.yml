@@ -209,7 +209,7 @@ jobs:
           FILE=$(find "$DIR" -type f -name "AppDrawerScreen.kt" -print -quit)
           test -n "$FILE"
           python3 - "$FILE" <<'PY'
-          import pathlib, sys
+          import pathlib, re, sys
           p = pathlib.Path(sys.argv[1])
           s = p.read_text()
           imports = []
