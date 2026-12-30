@@ -1838,8 +1838,16 @@ jobs:
                       ) {
                           Text("Buy Custom Time", fontWeight = FontWeight.Bold)
                       }'''
-          if old_pay not in h: raise SystemExit("Could not locate exact Pay 50 Coins decision button")
-          h = h.replace(old_pay, new_pay, 1)
+          pay_marker = "CoinBank.stopMonsterWithCoins()"
+          pay_pos = h.find(pay_marker)
+          if pay_pos < 0: raise SystemExit("Could not find legacy Coin Monster payment action")
+          button_start = h.rfind("androidx.compose.material3.Button(", 0, pay_pos)
+          label_pos = h.find('Text("Pay 50 Coins"', pay_pos)
+          if button_start < 0 or label_pos < 0: raise SystemExit("Could not identify legacy payment button boundaries")
+          button_end = h.find("\n                    }", label_pos)
+          if button_end < 0: raise SystemExit("Could not find end of legacy payment button")
+          button_end += len("\n                    }")
+          h = h[:button_start] + new_pay.strip("\\n") + h[button_end:]
 
           dialog_anchor = "    if (state.monsterRestUntil > now) {"
           dialog = '''    if (showMonsterPurchase) {
