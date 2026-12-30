@@ -3117,13 +3117,14 @@ jobs:
           FILE="$DIR/app/src/main/java/com/agon/app/ui/screens/AppDrawerScreen.kt"
           test -f "$FILE"
           python3 - "$FILE" <<'PY'
-          import pathlib, sys
+          import pathlib, re, sys
           p = pathlib.Path(sys.argv[1])
           s = p.read_text()
-          start = s.find("            FolderWheel(")
-          if start < 0:
-              raise SystemExit("FolderWheel call not found; refusing unsafe layout edit")
-          # Extract the complete composable invocation using balanced parentheses.
+          starts = [m.start() for m in re.finditer(r'(?m)^\s*FolderWheel\(', s)]
+          if len(starts) != 1:
+              raise SystemExit(f"Expected one FolderWheel call, found {len(starts)}")
+          start = starts[0]
+          # Balance parentheses, respecting quoted strings and escapes.
           depth = 0
           in_string = False
           escaped = False
@@ -3132,35 +3133,33 @@ jobs:
               ch = s[i]
               if in_string:
                   if escaped: escaped = False
-                  elif ch == "\\": escaped = True
+                  elif ch == "\\\\": escaped = True
                   elif ch == '"': in_string = False
                   continue
-              if ch == '"':
-                  in_string = True
-              elif ch == '(':
-                  depth += 1
+              if ch == '"': in_string = True
+              elif ch == '(': depth += 1
               elif ch == ')':
                   depth -= 1
                   if depth == 0:
                       end = i + 1
                       break
           if end is None:
-              raise SystemExit("Unbalanced FolderWheel invocation")
+              raise SystemExit("FolderWheel call has unbalanced parentheses")
           block = s[start:end]
-          if s.count("            FolderWheel(") != 1:
-              raise SystemExit("Multiple FolderWheel calls; refusing ambiguous edit")
-          # Place the wheel after the app-results when block, at the bottom of the main Column.
-          marker = "\n    }\n\n    if (unlockDialog)"
-          if s.count(marker) != 1:
-              raise SystemExit("Could not locate the unique end of Applications main Column")
           s = s[:start] + s[end:]
-          pos = s.index(marker)
-          s = s[:pos] + "\n\n" + block + s[pos:]
+          # The main screen's unlock dialog follows immediately after the root layout.
+          # Insert the wheel just before the root layout's closing brace.
+          m = re.search(r'(?m)^(\s*})\s*\n\s*(?=if \(unlockDialog)', s)
+          if not m:
+              raise SystemExit("Could not identify root layout closing brace before unlock dialog")
+          indent = re.match(r'\s*', block).group(0)
+          s = s[:m.start()] + block + "\n" + s[m.start():]
           p.write_text(s)
-          print("Applications list and search results now render before the folder wheel; the wheel is below the apps and no longer pushes search results under the keyboard.")
+          print("Moved FolderWheel below the app list inside the root layout.")
           PY
-          grep -n -A 6 -B 4 'FolderWheel(' "$FILE" | head -n 30
-          grep -n -A 8 -B 5 'else -> LazyVerticalGrid' "$FILE" | head -n 35
+          grep -n -A 5 -B 4 'FolderWheel(' "$FILE" | head -n 25
+          grep -n -A 6 -B 4 'if (unlockDialog' "$FILE" | head -n 20
+
       - name: Build Android APK
         shell: bash
         run: |
