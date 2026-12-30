@@ -559,6 +559,47 @@ jobs:
           print("Added per-folder lock controls using the Hidden Apps PIN")
           PY
 
+      - name: Add rename option to each radial app folder
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          python3 - "$DIR" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1]) / "app/src/main/java/com/agon/app/ui/screens/AppDrawerScreen.kt"
+          s = p.read_text()
+
+          # Connect each folder's Rename action to the existing persistent NameDialog.
+          call_anchor = "                onAddApps = { addAppsFolderId = it },"
+          if "onRenameFolder = { folder -> nameDialog = folder.id to folder.name }" not in s:
+              if call_anchor not in s:
+                  raise SystemExit("FolderWheel invocation anchor missing")
+              s = s.replace(call_anchor, call_anchor + "\n                onRenameFolder = { folder -> nameDialog = folder.id to folder.name },", 1)
+
+          signature_anchor = "    onAddApps: (String) -> Unit,"
+          if "onRenameFolder: (Folder) -> Unit" not in s:
+              if signature_anchor not in s:
+                  raise SystemExit("FolderWheel callback signature anchor missing")
+              s = s.replace(signature_anchor, signature_anchor + "\n    onRenameFolder: (Folder) -> Unit,", 1)
+
+          header_anchor = '                                      TextButton(onClick = { selectedFolderId?.let(onToggleFolderLock) }, enabled = enabled) {'
+          rename_button = """                                      TextButton(
+                                          onClick = { folders.firstOrNull { it.id == selectedFolderId }?.let(onRenameFolder) },
+                                          enabled = enabled,
+                                      ) {
+                                          Icon(Icons.Default.Edit, contentDescription = "Rename folder", tint = Gold)
+                                          Text("Rename", color = Gold)
+                                      }
+          """
+          if 'contentDescription = "Rename folder"' not in s:
+              if header_anchor not in s:
+                  raise SystemExit("Folder header lock button anchor missing")
+              s = s.replace(header_anchor, rename_button + header_anchor, 1)
+
+          p.write_text(s)
+          print("Added a Rename button to each selected radial folder")
+          PY
+
       - name: Inspect app drawer and app-list source
         shell: bash
         run: |
