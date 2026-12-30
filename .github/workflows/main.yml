@@ -2142,6 +2142,50 @@ jobs:
           print("Installed persistent full-screen Coin Monster overlay with break, continue and custom-time purchase actions.")
           PY
 
+      - name: Remove standalone Enable Break feature
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          python3 - "$DIR" <<'PY'
+          import pathlib, re, sys
+          home = pathlib.Path(sys.argv[1]) / "app/src/main/java/com/agon/app/ui/screens/HomeScreen.kt"
+          if not home.exists():
+              raise SystemExit("HomeScreen.kt not found")
+          h = home.read_text()
+
+          # Remove the separate Break Mode toggle row from the home screen.
+          pattern = re.compile(
+              r'(?m)^                    Row\\(verticalAlignment = Alignment\\.CenterVertically\\) \\{\\n'
+              r'                        Column\\(Modifier\\.weight\\(1f\\)\\) \\{\\n'
+              r'                            Text\\("Break Mode".*?'
+              r'                    \\}\\n',
+              re.S
+          )
+          h, removed = pattern.subn("", h, count=1)
+          if removed != 1:
+              raise SystemExit("Could not safely locate the standalone Enable Break row")
+
+          # Remove the old one-hour usage reminder. Coin Monster keeps its own
+          # timeout choices and its optional 15-minute rest action.
+          effect = re.compile(
+              r'(?ms)^    LaunchedEffect\\(usageMs, state\\.breakEnabled, state\\.activeMode, dayKey\\) \\{.*?^    \\}\\n'
+          )
+          h, effect_removed = effect.subn("", h, count=1)
+          if effect_removed != 1:
+              raise SystemExit("Could not safely locate the standalone Break reminder effect")
+
+          # Remove the separate Break Mode disable/confirm/skip dialogs.
+          start = h.find("    if (disableBreakDialog) AlertDialog(")
+          end = h.find("    modeEditor?.let { mode ->", start)
+          if start < 0 or end < 0:
+              raise SystemExit("Could not safely locate standalone Break Mode dialogs")
+          h = h[:start] + h[end:]
+
+          home.write_text(h)
+          print("Removed the standalone Enable Break toggle and its one-hour reminder/dialog flow; Coin Monster controls remain.")
+          PY
+
       - name: Build Android APK
         shell: bash
         run: |
