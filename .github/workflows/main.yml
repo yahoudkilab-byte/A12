@@ -2508,6 +2508,56 @@ jobs:
           echo "===== TASK BANK METHODS ====="
           grep -n -B 15 -A 55 -E 'fun toggleTask|fun addTask|fun updateTask|completed|nextDue|dueAt' "$ROOT/data/CoinBank.kt" || true
 
+      - name: Move completed tasks below active tasks until their next scheduled period
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          FILE="$DIR/app/src/main/java/com/agon/app/ui/screens/TasksScreen.kt"
+          test -f "$FILE"
+          python3 - "$FILE" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          start = s.find("private fun TaskSection(")
+          if start < 0:
+              raise SystemExit("TaskSection declaration not found")
+          end = s.find("\nprivate fun TaskCard(", start)
+          if end < 0:
+              raise SystemExit("TaskCard boundary not found")
+          block = s[start:end]
+          if "val completedTasks = tasks.filter" not in block:
+              anchor = "    val done = tasks.sumOf { t -> (if (CoinBank.isChecked(t, now)) 1 else 0) + t.subtasks.count { CoinBank.isSubChecked(t, it, now) } }"
+              if anchor not in block:
+                  raise SystemExit("TaskSection progress calculation anchor not found")
+              block = block.replace(anchor, anchor + "\n    val completedTasks = tasks.filter { CoinBank.isChecked(it, now) }\n    val activeTasks = tasks.filterNot { CoinBank.isChecked(it, now) }", 1)
+          old = "        items(tasks, key = { it.id }) { t ->\n            TaskCard(t, now, toggle, onEdit, onDelete)\n        }"
+          new = """        items(activeTasks, key = { it.id }) { t ->
+                    TaskCard(t, now, toggle, onEdit, onDelete)
+                }
+                if (completedTasks.isNotEmpty()) {
+                    item {
+                        Text(
+                            "Completed · returns when due",
+                            color = Gold,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp)
+                        )
+                    }
+                    items(completedTasks, key = { "completed-" + it.id }) { t ->
+                        TaskCard(t, now, toggle, onEdit, onDelete)
+                    }
+                }"""
+          if old in block:
+              block = block.replace(old, new, 1)
+          elif "items(activeTasks, key = { it.id })" not in block:
+              raise SystemExit("Task list insertion anchor not found")
+          s = s[:start] + block + s[end:]
+          p.write_text(s)
+          print("Completed tasks are moved below active tasks. Schedule.period automatically makes recurring tasks active again when their next period begins; one-time tasks remain in the completed section.")
+          PY
+
       - name: Build Android APK
         shell: bash
         run: |
