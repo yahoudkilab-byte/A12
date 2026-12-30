@@ -2022,7 +2022,7 @@ jobs:
               manifest.write_text(m)
 
           overlay = pkg / "enforcement/MonsterDecisionOverlay.kt"
-          overlay.write_text(r'''package com.agon.app.enforcement
+          overlay.write_text(r"""package com.agon.app.enforcement
 
           import android.content.Context
           import android.graphics.Color
@@ -2196,7 +2196,7 @@ jobs:
                   root = null
               }
           }
-          ''')
+          """)
 
           g = service.read_text()
           if "MonsterDecisionOverlay" not in g:
