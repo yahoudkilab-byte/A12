@@ -3168,7 +3168,7 @@ jobs:
           FILE="$DIR/app/src/main/java/com/agon/app/ui/screens/AppDrawerScreen.kt"
           test -f "$FILE"
           python3 - "$FILE" <<'PY'
-          import pathlib, sys
+          import pathlib, re, sys
           p = pathlib.Path(sys.argv[1])
           s = p.read_text()
           old = "Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {"
