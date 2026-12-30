@@ -2691,10 +2691,10 @@ jobs:
           set -euo pipefail
           DIR="${{ steps.project.outputs.dir }}"
           ROOT="$DIR/app/src/main/java/com/agon/app"
-          echo "===== FLOATING INDICATOR SOURCE REFERENCES ====="
-          grep -RIn -C 10 -E 'floating|FREE|Custom|custom|Coins|coin|minute|timer|remaining' "$ROOT" --include='*.kt' | grep -i -E -C 8 'floating|FREE|Custom|custom|timer|coin' || true
-          echo "===== OVERLAY FILES ====="
-          find "$ROOT" -type f -iname '*overlay*.kt' -o -iname '*floating*.kt' | sort
+          echo "===== EXACT YELLOW PILL LABELS ====="
+          grep -RIn -C 12 -E 'FREE|Custom|CUSTOM|remainingTime|formattedTime|coinsRemaining|coinBalance' "$ROOT" --include='*.kt' | head -n 240 || true
+          echo "===== FLOATING / OVERLAY CLASSES ====="
+          grep -RIl -E 'WindowManager|TYPE_APPLICATION_OVERLAY|GradientDrawable|setColor\(' "$ROOT" --include='*.kt' | head -n 80 || true
           echo "===== END FLOATING INDICATOR DIAGNOSTICS ====="
 
       - name: Build Android APK
