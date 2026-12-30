@@ -1756,7 +1756,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          DIR="\${{ steps.project.outputs.dir }}"
+          DIR="$(find . -type f -path '*/app/src/main/java/com/agon/app/data/CoinBank.kt' -print -quit | sed 's#/app/src/main/java/com/agon/app/data/CoinBank.kt##')"
           python3 - "$DIR" <<'PY'
           import pathlib, sys
           root = pathlib.Path(sys.argv[1]) / "app/src/main/java/com/agon/app"
@@ -1873,7 +1873,7 @@ jobs:
                                   fontWeight = FontWeight.Bold,
                               )
                               Text("1–9 min: 2/min · 10–20 min: 4/min · 21+ min: 6/min", color = Muted, fontSize = 11.sp)
-                              Text("Balance: \${CoinBank.balance(state, now)} Coins", color = Muted, fontSize = 11.sp)
+                              Text("Balance: ${CoinBank.balance(state, now)} Coins", color = Muted, fontSize = 11.sp)
                           }
                       },
                       confirmButton = {
