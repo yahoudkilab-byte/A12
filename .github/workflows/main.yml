@@ -3172,7 +3172,7 @@ jobs:
           p = pathlib.Path(sys.argv[1])
           s = p.read_text()
           old = "Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {"
-          new = "Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {"
+          new = "Column(Modifier.fillMaxWidth().padding(top = 120.dp), horizontalAlignment = Alignment.CenterHorizontally) {"
           if s.count(old) != 1:
               raise SystemExit(f"Expected one FolderWheel outer Column anchor, found {s.count(old)}")
           p.write_text(s.replace(old, new, 1))
