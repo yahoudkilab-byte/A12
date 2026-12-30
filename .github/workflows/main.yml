@@ -3176,9 +3176,9 @@ jobs:
           if s.count(old) != 1:
               raise SystemExit(f"Expected one FolderWheel outer Column anchor, found {s.count(old)}")
           p.write_text(s.replace(old, new, 1))
-          print("Folder wheel moved down by adding 48dp top spacing; app list and search remain unchanged.")
+          print("Folder wheel moved down by adding 120dp top spacing; app list and search remain unchanged.")
           PY
-          grep -n -A 4 -B 2 'padding(top = 48.dp)' "$FILE"
+          grep -n -A 4 -B 2 'padding(top = 120.dp)' "$FILE"
 
       - name: Build Android APK
         shell: bash
