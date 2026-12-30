@@ -2636,6 +2636,55 @@ jobs:
           grep -n -B 8 -A 22 -E 'startSession|chargeNextMinute|endSession|SessionMode|fun .*Session' "$ROOT/data/CoinBank.kt"
 
 
+      - name: Remove Coins launch screen and start automatic per-minute session
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          FILE="$DIR/app/src/main/java/com/agon/app/enforcement/Enforcer.kt"
+          python3 - "$FILE" <<'PY'
+          import pathlib, re, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          pattern = re.compile(r'    private fun launchGate\(ctx: Context, pkg: String\) \{.*?\n    \}', re.S)
+          replacement = """    private fun launchGate(ctx: Context, pkg: String) {
+                  val now = SystemClock.elapsedRealtime()
+                  if (pkg == lastGatePkg && now - lastGateAt < 2500) return
+                  lastGatePkg = pkg; lastGateAt = now
+                  val label = try {
+                      ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString()
+                  } catch (_: Throwable) { pkg }
+
+                  // Open directly and charge one Coin for each foreground minute.
+                  // No Coins means the app stays blocked and the user returns to the launcher.
+                  when (CoinBank.startSession(pkg, label, SessionMode.FREE, 1)) {
+                      com.agon.app.data.StartResult.OK -> {
+                          val launch = ctx.packageManager.getLaunchIntentForPackage(pkg)
+                          if (launch != null) {
+                              launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                              start(ctx, launch)
+                          } else {
+                              CoinBank.state.value.session?.let { CoinBank.endSession(it.id) }
+                              a11y?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+                          }
+                      }
+                      com.agon.app.data.StartResult.INSUFFICIENT,
+                      com.agon.app.data.StartResult.INVALID -> {
+                          hideOverlay()
+                          a11y?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+                      }
+                  }
+              }"""
+          s2, n = pattern.subn(lambda _: replacement, s, count=1)
+          if n != 1:
+              raise SystemExit(f"Expected exactly one launchGate function, found {n}")
+          if "GateActivity::class.java" in s2[s2.find("private fun launchGate"):s2.find("private fun blockDailyHidden")]:
+              raise SystemExit("GateActivity launch still remains in launchGate")
+          p.write_text(s2)
+          print("Automatic Coins launch gate installed")
+          PY
+          grep -n -A 34 'private fun launchGate' "$FILE"
+
       - name: Build Android APK
         shell: bash
         run: |
