@@ -2621,6 +2621,21 @@ jobs:
           grep -RIn -C 5 -E 'launchTarget|onLaunch.*=|AlertDialog|Dialog\(|showDialog|launch.*confirm|confirm.*launch|AppCatalog\.launch' "$ROOT" --include='*.kt' || true
           echo "===== END APP-TAP DIAGNOSTICS ====="
 
+      - name: Inspect Coins launch gate implementation
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          ROOT="$DIR/app/src/main/java/com/agon/app"
+          echo "===== GATE ACTIVITY ====="
+          cat "$ROOT/ui/GateActivity.kt"
+          echo "===== ENFORCER GATE FLOW ====="
+          sed -n '75,225p' "$ROOT/enforcement/Enforcer.kt"
+          sed -n '255,295p' "$ROOT/enforcement/Enforcer.kt"
+          echo "===== COIN SESSION METHODS ====="
+          grep -n -B 8 -A 22 -E 'startSession|chargeNextMinute|endSession|SessionMode|fun .*Session' "$ROOT/data/CoinBank.kt"
+
+
       - name: Build Android APK
         shell: bash
         run: |
