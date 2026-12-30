@@ -1909,6 +1909,250 @@ jobs:
           print("Coin Monster now charges 5 Coins/minute after grace; custom time purchases use 2/4/6 Coins per minute and replace all 50-Coin buttons.")
           PY
 
+      - name: Show Coin Monster decision above all apps
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          python3 - "$DIR" <<'PY'
+          import pathlib, sys
+          root = pathlib.Path(sys.argv[1]) / "app/src/main"
+          pkg = root / "java/com/agon/app"
+          service = pkg / "enforcement/GuardService.kt"
+          home = pkg / "ui/screens/HomeScreen.kt"
+          manifest = root / "AndroidManifest.xml"
+          if not service.exists() or not home.exists() or not manifest.exists():
+              raise SystemExit("Monster overlay source files or AndroidManifest.xml were not found")
+
+          # Ensure Android's user-approved overlay capability is declared.
+          m = manifest.read_text()
+          if "android.permission.SYSTEM_ALERT_WINDOW" not in m:
+              m = m.replace("<manifest", '<manifest', 1)
+              pos = m.find(">", m.find("<manifest"))
+              if pos < 0: raise SystemExit("Could not locate manifest root")
+              m = m[:pos+1] + '\n    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />' + m[pos+1:]
+              manifest.write_text(m)
+
+          overlay = pkg / "enforcement/MonsterDecisionOverlay.kt"
+          overlay.write_text(r'''package com.agon.app.enforcement
+
+          import android.content.Context
+          import android.graphics.Color
+          import android.graphics.PixelFormat
+          import android.graphics.Typeface
+          import android.graphics.drawable.GradientDrawable
+          import android.provider.Settings
+          import android.view.Gravity
+          import android.view.View
+          import android.view.WindowManager
+          import android.widget.Button
+          import android.widget.EditText
+          import android.widget.LinearLayout
+          import android.widget.TextView
+          import android.widget.Toast
+          import com.agon.app.data.CoinBank
+
+          /** Full-screen decision sheet hosted by GuardService, independent of the launcher activity. */
+          class MonsterDecisionOverlay(private val context: Context) {
+              private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+              private var root: View? = null
+              private val gold = Color.rgb(242, 190, 75)
+              private val ivory = Color.rgb(250, 246, 232)
+              private val muted = Color.rgb(184, 184, 184)
+              private val panelColor = Color.rgb(35, 39, 46)
+
+              fun update() {
+                  if (android.os.Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(context)) {
+                      hide()
+                      return
+                  }
+                  val s = CoinBank.state.value
+                  val now = System.currentTimeMillis()
+                  val active = s.monsterActiveMs +
+                      if (s.monsterLastActiveAt > 0L) (now - s.monsterLastActiveAt).coerceAtLeast(0L) else 0L
+                  val required = s.monsterLastActiveAt > 0L && !s.monsterContinue &&
+                      active >= 30L * 60_000L && s.monsterRestUntil <= now && s.monsterPaidUntil <= now
+                  if (required) show() else hide()
+              }
+
+              private fun label(text: String, size: Float, color: Int, bold: Boolean = false): TextView =
+                  TextView(context).apply {
+                      this.text = text
+                      textSize = size
+                      setTextColor(color)
+                      gravity = Gravity.CENTER
+                      if (bold) setTypeface(typeface, Typeface.BOLD)
+                      setPadding(10, 10, 10, 10)
+                  }
+
+              private fun button(text: String, action: () -> Unit): Button =
+                  Button(context).apply {
+                      this.text = text
+                      isAllCaps = false
+                      setOnClickListener { action() }
+                  }
+
+              private fun show() {
+                  if (root != null) return
+                  val shade = LinearLayout(context).apply {
+                      orientation = LinearLayout.VERTICAL
+                      gravity = Gravity.CENTER
+                      setPadding(22, 22, 22, 22)
+                      setBackgroundColor(0xD9000000.toInt())
+                      isClickable = true
+                  }
+                  val panel = LinearLayout(context).apply {
+                      orientation = LinearLayout.VERTICAL
+                      gravity = Gravity.CENTER_HORIZONTAL
+                      setPadding(22, 22, 22, 22)
+                      background = GradientDrawable().apply {
+                          setColor(panelColor)
+                          cornerRadius = 28f
+                          setStroke(2, gold)
+                      }
+                  }
+                  panel.addView(label("🦈  COIN MONSTER", 20f, gold, true))
+                  panel.addView(label("30 minutes are over!", 18f, ivory, true))
+                  panel.addView(label("Choose what happens next", 14f, muted))
+                  panel.addView(button("Buy Custom Time", ::showPurchase), LinearLayout.LayoutParams(-1, -2))
+                  panel.addView(button("Take a 15-minute break", {
+                      CoinBank.startMonsterRest()
+                      hide()
+                  }), LinearLayout.LayoutParams(-1, -2))
+                  panel.addView(button("Continue consuming Coins", {
+                      CoinBank.continueMonster()
+                      hide()
+                  }), LinearLayout.LayoutParams(-1, -2))
+                  shade.addView(panel, LinearLayout.LayoutParams(-1, -2))
+                  attach(shade)
+              }
+
+              private fun showPurchase() {
+                  val current = root as? LinearLayout ?: return
+                  current.removeAllViews()
+                  val panel = LinearLayout(context).apply {
+                      orientation = LinearLayout.VERTICAL
+                      gravity = Gravity.CENTER_HORIZONTAL
+                      setPadding(22, 22, 22, 22)
+                      background = GradientDrawable().apply {
+                          setColor(panelColor)
+                          cornerRadius = 28f
+                          setStroke(2, gold)
+                      }
+                  }
+                  panel.addView(label("Buy Custom Time", 20f, gold, true))
+                  panel.addView(label("Price is charged for every extra minute", 13f, muted))
+                  val input = EditText(context).apply {
+                      hint = "Extra minutes"
+                      inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                      setText("5")
+                      setTextColor(ivory)
+                      setHintTextColor(muted)
+                  }
+                  panel.addView(input, LinearLayout.LayoutParams(-1, -2))
+                  val price = label("5 min × 2 = 10 Coins", 15f, gold, true)
+                  panel.addView(price)
+                  fun calculate(): Pair<Int, Int> {
+                      val mins = input.text.toString().toIntOrNull() ?: 0
+                      val rate = when { mins in 1..9 -> 2; mins in 10..20 -> 4; mins > 20 -> 6; else -> 0 }
+                      return mins to mins * rate
+                  }
+                  input.addTextChangedListener(object : android.text.TextWatcher {
+                      override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                      override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                          val (mins, cost) = calculate()
+                          val rate = when { mins in 1..9 -> 2; mins in 10..20 -> 4; mins > 20 -> 6; else -> 0 }
+                          price.text = if (mins in 1..240) "$mins min × $rate = $cost Coins" else "Choose 1–240 minutes"
+                      }
+                      override fun afterTextChanged(s: android.text.Editable?) {}
+                  })
+                  panel.addView(button("Confirm purchase", {
+                      val (mins, cost) = calculate()
+                      if (mins !in 1..240 || cost <= 0) {
+                          Toast.makeText(context, "Choose between 1 and 240 minutes", Toast.LENGTH_SHORT).show()
+                      } else if (CoinBank.buyMonsterTime(mins)) {
+                          hide()
+                          Toast.makeText(context, "Purchased $mins extra minutes", Toast.LENGTH_SHORT).show()
+                      } else {
+                          Toast.makeText(context, "Not enough Coins", Toast.LENGTH_SHORT).show()
+                      }
+                  }), LinearLayout.LayoutParams(-1, -2))
+                  panel.addView(button("Back", {
+                      hide()
+                      show()
+                  }), LinearLayout.LayoutParams(-1, -2))
+                  current.addView(panel, LinearLayout.LayoutParams(-1, -2))
+              }
+
+              private fun attach(view: View) {
+                  val type = if (android.os.Build.VERSION.SDK_INT >= 26)
+                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                  else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+                  val params = WindowManager.LayoutParams(
+                      WindowManager.LayoutParams.MATCH_PARENT,
+                      WindowManager.LayoutParams.MATCH_PARENT,
+                      type,
+                      WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                          WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                      PixelFormat.TRANSLUCENT
+                  ).apply { gravity = Gravity.CENTER }
+                  try {
+                      wm.addView(view, params)
+                      root = view
+                  } catch (_: Throwable) { root = null }
+              }
+
+              fun hide() {
+                  val old = root ?: return
+                  try { wm.removeView(old) } catch (_: Throwable) {}
+                  root = null
+              }
+          }
+          ''')
+
+          g = service.read_text()
+          if "MonsterDecisionOverlay" not in g:
+              g = g.replace("import com.agon.app.data.CoinBank",
+                            "import com.agon.app.data.CoinBank\nimport android.os.Handler\nimport android.os.Looper", 1)
+              anchor = "class GuardService : Service() {"
+              if anchor not in g: raise SystemExit("GuardService class declaration missing")
+              props = """class GuardService : Service() {
+              private val monsterOverlay by lazy { MonsterDecisionOverlay(this) }
+              private val monsterHandler = Handler(Looper.getMainLooper())
+              private val monsterCheck = object : Runnable {
+                  override fun run() {
+                      try {
+                          CoinBank.updateMonster(System.currentTimeMillis())
+                          monsterOverlay.update()
+                      } catch (_: Throwable) { }
+                      monsterHandler.postDelayed(this, 1000L)
+                  }
+              }
+          """
+              g = g.replace(anchor, props, 1)
+              anchor = "        Enforcer.attach(this)"
+              if anchor not in g: raise SystemExit("GuardService Enforcer.attach anchor missing")
+              g = g.replace(anchor, anchor + "\n        monsterHandler.post(monsterCheck)", 1)
+              destroy = """
+              override fun onDestroy() {
+                  monsterHandler.removeCallbacks(monsterCheck)
+                  monsterOverlay.hide()
+                  super.onDestroy()
+              }
+
+              """
+              anchor = "    companion object {"
+              if anchor not in g: raise SystemExit("GuardService companion object anchor missing")
+              g = g.replace(anchor, destroy + anchor, 1)
+              service.write_text(g)
+
+          # The launcher dialog remains only as a fallback when overlay permission is absent.
+          h = home.read_text()
+          h = h.replace("if (monsterDecisionRequired) {", "if (monsterDecisionRequired && !com.agon.app.enforcement.Perms.canOverlay(context)) {", 1)
+          home.write_text(h)
+          print("Installed persistent full-screen Coin Monster overlay with break, continue and custom-time purchase actions.")
+          PY
+
       - name: Build Android APK
         shell: bash
         run: |
