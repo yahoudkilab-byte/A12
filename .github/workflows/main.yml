@@ -2764,6 +2764,100 @@ jobs:
           print("Added targeted Android document/photo picker handling.")
           PY
 
+      - name: Preserve app session while Android file picker is open
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          ROOT="$DIR/app/src/main/java/com/agon/app"
+          ENFORCER="$ROOT/enforcement/Enforcer.kt"
+          SERVICE="$ROOT/enforcement/MeferesAccessibilityService.kt"
+          test -f "$ENFORCER"
+          test -f "$SERVICE"
+          python3 - "$ENFORCER" "$SERVICE" <<'PY'
+          import pathlib, re, sys
+          enforcer = pathlib.Path(sys.argv[1])
+          service = pathlib.Path(sys.argv[2])
+          e = enforcer.read_text()
+          s = service.read_text()
+
+          # Track picker windows separately; never mistake them for a newly launched app.
+          if "private var systemPickerActive" not in e:
+              anchor = "    fun onForegroundActivity(pkg: String) {"
+              if anchor not in e:
+                  raise SystemExit("Enforcer foreground callback anchor not found")
+              e = e.replace(anchor, "    @Volatile private var systemPickerActive = false\n\n" + anchor, 1)
+
+          pattern = re.compile(r'    fun onForegroundActivity\(pkg: String\) \{.*?\n    \}', re.S)
+          replacement = """    fun onForegroundActivity(pkg: String, activityClass: String? = null) {
+                  val packageName = pkg.lowercase()
+                  val className = activityClass.orEmpty().lowercase()
+                  val isSystemPicker =
+                      packageName.contains("documentsui") ||
+                      packageName.contains("providers.media") ||
+                      className.contains("photopicker") ||
+                      className.contains("documentsui") ||
+                      className.contains("filepicker") ||
+                      className.contains("pickeractivity") ||
+                      className.contains("documentsactivity")
+                  handler.post {
+                      systemPickerActive = isSystemPicker
+                      if (!isSystemPicker) a11yForeground = pkg
+                      try { tick() } catch (_: Throwable) { }
+                  }
+              }"""
+          e, count = pattern.subn(lambda _: replacement, e, count=1)
+          if count != 1:
+              raise SystemExit("Could not uniquely replace Enforcer foreground callback")
+
+          tick_anchor = "        val fg = (if (a11y != null) a11yForeground else null) ?: usageForeground(ctx)\n"
+          picker_branch = """        if (systemPickerActive) {
+                  // The picker is a temporary system surface opened by the current app.
+                  // Keep charging its existing session, but do not launch the app gate over the picker.
+                  val pickerSession = CoinBank.state.value.session
+                  if (pickerSession != null && pickerSession.pkg == a11yForeground) {
+                      val fgMs = pickerSession.foregroundMs + delta
+                      CoinBank.updateSessionProgress(pickerSession.id, fgMs)
+                      if (pickerSession.mode == SessionMode.FREE &&
+                          fgMs >= pickerSession.chargedMinutes * 60_000L) {
+                          CoinBank.chargeNextMinute(pickerSession.id)
+                      }
+                  }
+                  hideOverlay()
+                  return
+              }
+          """
+          if "if (systemPickerActive) {" not in e:
+              if e.count(tick_anchor) != 1:
+                  raise SystemExit("Could not locate unique Enforcer tick foreground anchor")
+              e = e.replace(tick_anchor, tick_anchor + picker_branch, 1)
+
+          old_call = "        if (isActivity) Enforcer.onForegroundActivity(pkg)"
+          new_call = """        val lowerPackage = pkg.lowercase()
+                  val lowerClass = cls.lowercase()
+                  val isSystemPicker = lowerPackage.contains("documentsui") ||
+                      lowerPackage.contains("providers.media") ||
+                      lowerClass.contains("photopicker") ||
+                      lowerClass.contains("documentsui") ||
+                      lowerClass.contains("filepicker") ||
+                      lowerClass.contains("pickeractivity") ||
+                      lowerClass.contains("documentsactivity")
+                  if (isActivity || isSystemPicker) Enforcer.onForegroundActivity(pkg, cls)"""
+          if old_call not in s:
+              if "Enforcer.onForegroundActivity(pkg, cls)" not in s:
+                  raise SystemExit("Accessibility service foreground callback not found")
+          else:
+              s = s.replace(old_call, new_call, 1)
+
+          enforcer.write_text(e)
+          service.write_text(s)
+          print("System file/photo picker windows are now recognized even if Android package visibility hides their activity metadata.")
+          print("The originating app session remains active and continues charging Coins; the app gate and launcher redirect are suppressed only while the picker is open.")
+          PY
+          echo "===== PICKER SESSION PATCH VERIFICATION ====="
+          grep -n -A 26 -B 3 -E 'systemPickerActive|onForegroundActivity\(pkg: String,|pickerSession' "$ENFORCER"
+          grep -n -A 12 -B 4 -E 'isSystemPicker|onForegroundActivity\(pkg, cls\)' "$SERVICE"
+
       - name: Build Android APK
         shell: bash
         run: |
