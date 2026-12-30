@@ -73,6 +73,24 @@ jobs:
           grep -R -n -C 3 -E 'MeferesAccessibilityService|BIND_ACCESSIBILITY_SERVICE|accessibilityService|accessibility' "$ROOT/AndroidManifest.xml" "$ROOT/res" 2>/dev/null || true
           echo "===== END SOURCE INSPECTION ====="
 
+      - name: Detect Android project
+        id: project
+        shell: bash
+        run: |
+          set -euo pipefail
+          SETTINGS=$(find . -type f \( -name settings.gradle -o -name settings.gradle.kts \) -not -path "*/.git/*" -not -path "*/.gradle/*" -print -quit)
+          if [ -z "$SETTINGS" ]; then
+            echo "ERROR: Android project not found"
+            exit 1
+          fi
+          DIR=$(dirname "$SETTINGS")
+          if [ ! -f "$DIR/build.gradle" ] && [ ! -f "$DIR/build.gradle.kts" ]; then
+            echo "ERROR: Root build.gradle missing"
+            exit 1
+          fi
+          echo "Project directory: $DIR"
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+
       - name: Fix daily usage calculation using foreground events
         shell: bash
         run: |
@@ -129,24 +147,6 @@ jobs:
           p.write_text(updated)
           print("Daily usage now sums today's foreground intervals from UsageEvents, rather than daily aggregate buckets.")
           PY
-
-      - name: Detect Android project
-        id: project
-        shell: bash
-        run: |
-          set -euo pipefail
-          SETTINGS=$(find . -type f \( -name settings.gradle -o -name settings.gradle.kts \) -not -path "*/.git/*" -not -path "*/.gradle/*" -print -quit)
-          if [ -z "$SETTINGS" ]; then
-            echo "ERROR: Android project not found"
-            exit 1
-          fi
-          DIR=$(dirname "$SETTINGS")
-          if [ ! -f "$DIR/build.gradle" ] && [ ! -f "$DIR/build.gradle.kts" ]; then
-            echo "ERROR: Root build.gradle missing"
-            exit 1
-          fi
-          echo "Project directory: $DIR"
-          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
 
       - name: Detect Gradle version
         id: gradle
