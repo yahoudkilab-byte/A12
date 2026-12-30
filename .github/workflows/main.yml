@@ -3009,6 +3009,95 @@ jobs:
           echo "===== DAILY SPIN ANIMATION AND REWARD REFERENCES ====="
           grep -RIn -C 7 -E 'Daily Spin|dailySpin|daily_spin|spinCoins|spin.*reward|reward.*spin|ACTIVE SPIN|Spin Coins|animateFloat|Animatable|animate.*rotation|rotationZ|graphicsLayer|LaunchedEffect|rememberInfiniteTransition|spin.*angle|rotation.*spin' "$ROOT" --include='*.kt' | head -n 1400 || true
           echo "===== END SPIN DIAGNOSTICS ====="
+      - name: Award Daily Spin prize only after wheel animation completes
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          SPIN="$DIR/app/src/main/java/com/agon/app/ui/screens/SpinScreen.kt"
+          BANK="$DIR/app/src/main/java/com/agon/app/data/CoinBank.kt"
+          test -f "$SPIN" && test -f "$BANK"
+          python3 - "$SPIN" "$BANK" <<'PY'
+          import pathlib, sys
+          spin = pathlib.Path(sys.argv[1])
+          bank = pathlib.Path(sys.argv[2])
+          u = spin.read_text()
+          old = '''                        val idx = CoinBank.spin()
+                                  if (idx == null) { notify("Today's free spin has already been used"); return@GoldButton }
+                                  spinning = true
+                                  scope.launch {
+                                      val base = ceil(rotation.value / 360f) * 360f
+                                      val target = base + 360f * 7 + (360f - (idx + 0.5f) * sweep)
+                                      rotation.animateTo(target, tween(5600, easing = CubicBezierEasing(0.12f, 0.8f, 0.2f, 1f)))
+                                      spinning = false
+                                      won = rewards[idx]
+                                  }'''
+          new = '''                        // Pick the landing segment first, but do not award or display Coins yet.
+                                  // The wheel must finish its full animation before the bank is updated.
+                                  val idx = Random.nextInt(rewards.size)
+                                  spinning = true
+                                  scope.launch {
+                                      try {
+                                          val base = ceil(rotation.value / 360f) * 360f
+                                          val target = base + 360f * 7 + (360f - (idx + 0.5f) * sweep)
+                                          rotation.animateTo(target, tween(5600, easing = CubicBezierEasing(0.12f, 0.8f, 0.2f, 1f)))
+                                          val awardedIndex = CoinBank.spin(idx)
+                                          if (awardedIndex == null) {
+                                              notify("Today's free spin has already been used")
+                                          } else {
+                                              won = rewards[awardedIndex]
+                                          }
+                                      } finally {
+                                          spinning = false
+                                      }
+                                  }'''
+          if u.count(old) != 1:
+              raise SystemExit("Could not uniquely locate Daily Spin click/animation block; refusing unsafe edit")
+          u = u.replace(old, new, 1)
+          old2 = '''    /** Decides and awards the result atomically BEFORE the animation plays. Returns segment index. */
+              fun spin(): Int? {
+                  var idx: Int? = null
+                  tx { s ->
+                      val now = System.currentTimeMillis()
+                      val day = Schedule.dayKey(now)
+                      if (s.lastSpinDay == day || used(s, "spin:$day")) return@tx null
+                      val i = rng.nextInt(SPIN_REWARDS.size)
+                      val amount = SPIN_REWARDS[i]
+                      idx = i
+                      purge(s, now).key("spin:$day").copy(
+                          spinGrants = s.spinGrants + SpinGrant(uid(), amount, amount, now, now + SPIN_TTL_MS),
+                          lastSpinDay = day, lastSpinIndex = i,
+                      ).log(amount, "Spin", "Daily wheel · expires in 24h")
+                  }
+                  return idx
+              }'''
+          new2 = '''    /** Awards the selected wheel segment atomically after the wheel animation has stopped. */
+              fun spin(selectedIndex: Int? = null): Int? {
+                  var idx: Int? = null
+                  tx { s ->
+                      val now = System.currentTimeMillis()
+                      val day = Schedule.dayKey(now)
+                      if (s.lastSpinDay == day || used(s, "spin:$day")) return@tx null
+                      val i = selectedIndex ?: rng.nextInt(SPIN_REWARDS.size)
+                      if (i !in SPIN_REWARDS.indices) return@tx null
+                      val amount = SPIN_REWARDS[i]
+                      idx = i
+                      purge(s, now).key("spin:$day").copy(
+                          spinGrants = s.spinGrants + SpinGrant(uid(), amount, amount, now, now + SPIN_TTL_MS),
+                          lastSpinDay = day, lastSpinIndex = i,
+                      ).log(amount, "Spin", "Daily wheel · expires in 24h")
+                  }
+                  return idx
+              }'''
+          b = bank.read_text()
+          if b.count(old2) != 1:
+              raise SystemExit("Could not uniquely locate CoinBank.spin() implementation; refusing unsafe edit")
+          bank.write_text(b.replace(old2, new2, 1))
+          spin.write_text(u)
+          print("Daily Spin now chooses a segment, completes the wheel animation, and only then grants Spin Coins and updates the active reward frame.")
+          PY
+          grep -n -A 24 -B 3 'Pick the landing segment first' "$SPIN"
+          grep -n -A 22 -B 2 'Awards the selected wheel segment' "$BANK"
       - name: Build Android APK
         shell: bash
         run: |
