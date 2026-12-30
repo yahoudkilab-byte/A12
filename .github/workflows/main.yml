@@ -2577,6 +2577,10 @@ jobs:
                    and "actionTarget = null" not in line]
           s = "".join(lines)
 
+          # Long-press no longer opens the intermediate app action sheet.
+          s = s.replace("onLongPress = { if (!state.securityMode) actionTarget = it }",
+                        "onLongPress = { }")
+
           # Remove only the app action sheet invocation; leave unrelated dialogs intact.
           start = s.find("    actionTarget?.let { app ->")
           if start >= 0:
