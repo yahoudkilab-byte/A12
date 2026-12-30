@@ -2558,6 +2558,44 @@ jobs:
           print("Completed tasks are moved below active tasks. Schedule.period automatically makes recurring tasks active again when their next period begins; one-time tasks remain in the completed section.")
           PY
 
+      - name: Remove app launch chooser and open selected apps directly
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          python3 - "$DIR" <<'PY'
+          import pathlib, sys
+          main = pathlib.Path(sys.argv[1]) / "app/src/main/java/com/agon/app/MainActivity.kt"
+          s = main.read_text()
+
+          # Remove only the app-launch consumption sheet, not other dialogs or sheets.
+          s = s.replace('    var launchTarget by remember { mutableStateOf<AppEntry?>(null) }\\n', '')
+          s = s.replace('            launchTarget = null\\n', '')
+          s = s.replace(' { nav.popBackStack("home", false); launchTarget = null; actionTarget = null }',
+                        ' { nav.popBackStack("home", false); actionTarget = null }')
+
+          start = s.find('    launchTarget?.let { app ->')
+          end = s.find('    actionTarget?.let { app ->', start)
+          if start >= 0 and end > start:
+              s = s[:start] + s[end:]
+          elif start >= 0:
+              raise SystemExit("App launch chooser block has no safe end marker")
+          elif 'ConsumptionChooser(' in s:
+              raise SystemExit("ConsumptionChooser remains; refusing broad removal")
+
+          old = 'onOpen = { actionTarget = null; launchTarget = app }'
+          new = 'onOpen = { actionTarget = null; if (!AppCatalog.launch(ctx, app.pkg)) notify("Could not open ${app.label}") }'
+          if old in s:
+              s = s.replace(old, new, 1)
+          elif 'onOpen = { actionTarget = null; if (!AppCatalog.launch(ctx, app.pkg))' not in s:
+              raise SystemExit("AppActionsSheet open callback did not match expected source")
+
+          if 'launchTarget' in s or 'ConsumptionChooser(' in s:
+              raise SystemExit("App launch chooser references remain after patch")
+          main.write_text(s)
+          print("Removed the app launch chooser; app actions now open apps directly. Other dialogs and coin enforcement are unchanged.")
+          PY
+
       - name: Diagnose remaining app-tap screen after all source patches
         shell: bash
         run: |
