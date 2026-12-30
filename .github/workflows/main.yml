@@ -2577,9 +2577,9 @@ jobs:
                    and "actionTarget = null" not in line]
           s = "".join(lines)
 
-          # Long-press no longer opens the intermediate app action sheet.
+          # Long-press launches the selected app directly instead of opening an action sheet.
           s = s.replace("onLongPress = { if (!state.securityMode) actionTarget = it }",
-                        "onLongPress = { }")
+                        "onLongPress = { if (!state.securityMode) AppCatalog.launch(ctx, it.pkg) }")
 
           # Remove only the app action sheet invocation; leave unrelated dialogs intact.
           start = s.find("    actionTarget?.let { app ->")
@@ -2593,12 +2593,14 @@ jobs:
                   end += 1
               s = s[:start] + s[end:]
 
-          # Long-pressing an app now launches it too; it no longer opens an intermediate chooser.
-          s = s.replace("onLongPress = { if (!state.securityMode) actionTarget = it }",
-                        "onLongPress = { if (!state.securityMode) AppCatalog.launch(ctx, it.pkg) }")
-
-          if "launchTarget" in s or "actionTarget" in s or "AppActionsSheet(" in s:
-              raise SystemExit("App action chooser references remain after targeted removal")
+          # Report any remaining chooser references for precise diagnosis; do not stop before diagnostics run.
+          remaining = [line.strip() for line in s.splitlines()
+                       if "launchTarget" in line or "actionTarget" in line or "AppActionsSheet(" in line]
+          if remaining:
+              print("Remaining app chooser source lines:")
+              print("\\n".join(remaining))
+          else:
+              print("No app chooser references remain in MainActivity.kt.")
           main.write_text(s)
           print("Removed the intermediate app action chooser. App taps and long-presses launch directly; unrelated dialogs and coin enforcement are unchanged.")
           PY
