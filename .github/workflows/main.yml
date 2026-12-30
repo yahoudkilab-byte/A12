@@ -1752,6 +1752,155 @@ jobs:
           print("Installed 30-minute choice dialog, 50-Coin payment, 15-minute full-screen break, Phone/Messages shortcuts and completion notification.")
           PY
 
+      - name: Update Coin Monster custom time pricing
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="\${{ steps.project.outputs.dir }}"
+          python3 - "$DIR" <<'PY'
+          import pathlib, sys
+          root = pathlib.Path(sys.argv[1]) / "app/src/main/java/com/agon/app"
+          coin = root / "data/CoinBank.kt"
+          home = root / "ui/screens/HomeScreen.kt"
+
+          c = coin.read_text()
+          c = c.replace("balance(s, now) / 3", "balance(s, now) / 5", 1)
+          c = c.replace("val amount = payableMinutes * 3", "val amount = payableMinutes * 5", 1)
+          c = c.replace('"$payableMinutes minute(s) × 3 Coins after 30-minute grace"', '"$payableMinutes minute(s) × 5 Coins after 30-minute grace"', 1)
+          c = c.replace("Charges 3 Coins for each complete minute", "Charges 5 Coins for each complete minute", 1)
+
+          if "fun buyMonsterTime(minutes: Int)" not in c:
+              anchor = "    /** A 50-Coin payment pauses the monster for one hour. */"
+              method = '''    /** Buys extra protected time. The per-minute rate depends on the selected package length. */
+              fun buyMonsterTime(minutes: Int): Boolean = tx { s ->
+                  if (minutes !in 1..240) return@tx null
+                  val rate = when {
+                      minutes < 10 -> 2
+                      minutes <= 20 -> 4
+                      else -> 6
+                  }
+                  val amount = minutes * rate
+                  val now = System.currentTimeMillis()
+                  val paid = debit(s, amount, now) ?: return@tx null
+                  paid.copy(
+                      monsterPaidUntil = maxOf(now, s.monsterPaidUntil) + minutes * 60_000L,
+                      monsterActiveMs = 0L,
+                      monsterLastActiveAt = 0L,
+                      monsterRestSince = 0L,
+                      monsterRestUntil = 0L,
+                      monsterChargedMinutes = 0,
+                      monsterCoinsSpent = 0,
+                      monsterContinue = false,
+                  ).log(-amount, "Coin Monster custom time", "$minutes minute(s) × $rate Coins/minute")
+              }
+
+              '''
+              if anchor not in c: raise SystemExit("Coin Monster payment insertion anchor missing")
+              c = c.replace(anchor, method + anchor, 1)
+          coin.write_text(c)
+
+          h = home.read_text()
+          h = h.replace('"Consuming 3 Coins / minute"', '"Consuming 5 Coins / minute"')
+          h = h.replace("CoinMonsterCard(state, now)", "CoinMonsterCard(state, now) { showMonsterPurchase = true }", 1)
+          h = h.replace("private fun CoinMonsterCard(state: AppState, now: Long) {",
+                        "private fun CoinMonsterCard(state: AppState, now: Long, onBuyCustomTime: () -> Unit) {", 1)
+          h = h.replace('onClick = { CoinBank.stopMonsterWithCoins() },',
+                        'onClick = onBuyCustomTime,', 1)
+          h = h.replace('if (CoinBank.balance(state) >= 50) "دفع 50" else "رصيد غير كافٍ",',
+                        '"Buy Custom Time",', 1)
+          h = h.replace('enabled = CoinBank.balance(state) >= 50,',
+                        'enabled = true,', 1)
+          h = h.replace('.width(76.dp),', '.width(104.dp),', 1)
+
+          context_anchor = "    val context = LocalContext.current"
+          state_block = '''    var showMonsterPurchase by remember { mutableStateOf(false) }
+              var monsterMinutesInput by remember { mutableStateOf("5") }
+          '''
+          if "var showMonsterPurchase by remember" not in h:
+              if context_anchor not in h: raise SystemExit("HomeScreen context state anchor missing")
+              h = h.replace(context_anchor, context_anchor + "\n" + state_block, 1)
+
+          old_pay = '''                    androidx.compose.material3.Button(
+                          onClick = {
+                              if (CoinBank.stopMonsterWithCoins()) notify("The monster stopped. 50 Coins paid.")
+                              else notify("You need 50 Coins to pay.")
+                          },
+                          enabled = CoinBank.balance(state, now) >= 50,
+                          modifier = Modifier.fillMaxWidth(),
+                          colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Onyx),
+                      ) {
+                          Text("Pay 50 Coins", fontWeight = FontWeight.Bold)
+                      }'''
+          new_pay = '''                    androidx.compose.material3.Button(
+                          onClick = { showMonsterPurchase = true },
+                          modifier = Modifier.fillMaxWidth(),
+                          colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Onyx),
+                      ) {
+                          Text("Buy Custom Time", fontWeight = FontWeight.Bold)
+                      }'''
+          if old_pay not in h: raise SystemExit("Could not locate exact Pay 50 Coins decision button")
+          h = h.replace(old_pay, new_pay, 1)
+
+          dialog_anchor = "    if (state.monsterRestUntil > now) {"
+          dialog = '''    if (showMonsterPurchase) {
+                  val minutes = monsterMinutesInput.toIntOrNull() ?: 0
+                  val rate = when {
+                      minutes in 1..9 -> 2
+                      minutes in 10..20 -> 4
+                      minutes > 20 -> 6
+                      else -> 0
+                  }
+                  val cost = minutes * rate
+                  androidx.compose.material3.AlertDialog(
+                      onDismissRequest = { showMonsterPurchase = false },
+                      title = { Text("Buy Custom Time", color = GoldLight) },
+                      text = {
+                          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                              Text("Enter extra minutes. The rate is charged for every minute.", color = Ivory)
+                              androidx.compose.material3.OutlinedTextField(
+                                  value = monsterMinutesInput,
+                                  onValueChange = { monsterMinutesInput = it.filter(Char::isDigit).take(3) },
+                                  label = { Text("Extra minutes") },
+                                  singleLine = true,
+                                  keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                      keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                                  ),
+                              )
+                              Text(
+                                  if (minutes in 1..240) "$minutes min × $rate Coins = $cost Coins"
+                                  else "Choose between 1 and 240 minutes",
+                                  color = GoldLight,
+                                  fontWeight = FontWeight.Bold,
+                              )
+                              Text("1–9 min: 2/min · 10–20 min: 4/min · 21+ min: 6/min", color = Muted, fontSize = 11.sp)
+                              Text("Balance: \${CoinBank.balance(state, now)} Coins", color = Muted, fontSize = 11.sp)
+                          }
+                      },
+                      confirmButton = {
+                          androidx.compose.material3.TextButton(
+                              enabled = minutes in 1..240 && cost > 0 && CoinBank.balance(state, now) >= cost,
+                              onClick = {
+                                  if (CoinBank.buyMonsterTime(minutes)) {
+                                      showMonsterPurchase = false
+                                      notify("Purchased $minutes extra minutes for $cost Coins.")
+                                  } else notify("Not enough Coins.")
+                              },
+                          ) { Text("Buy", color = GoldLight) }
+                      },
+                      dismissButton = {
+                          androidx.compose.material3.TextButton(onClick = { showMonsterPurchase = false }) {
+                              Text("Cancel", color = Muted)
+                          }
+                      },
+                  )
+              }
+              '''
+          if dialog_anchor not in h: raise SystemExit("HomeScreen rest dialog insertion anchor missing")
+          h = h.replace(dialog_anchor, dialog + dialog_anchor, 1)
+          home.write_text(h)
+          print("Coin Monster now charges 5 Coins/minute after grace; custom time purchases use 2/4/6 Coins per minute and replace all 50-Coin buttons.")
+          PY
+
       - name: Build Android APK
         shell: bash
         run: |
