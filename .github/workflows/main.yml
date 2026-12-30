@@ -2722,6 +2722,50 @@ jobs:
           print("Yellow floating pill now displays only the Coins balance.")
           PY
 
+      - name: Allow Android file and photo pickers without leaving the current app
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          FILE="$DIR/app/src/main/java/com/agon/app/enforcement/Enforcer.kt"
+          python3 - "$FILE" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          old = '''        try {
+                    Settings.Secure.getString(ctx.contentResolver, "enabled_input_methods")?.split(':')?.forEach { s += it.substringBefore('/') }
+                } catch (_: Throwable) { }
+                exempt = s; exemptAt = now'''
+          new = '''        try {
+                    Settings.Secure.getString(ctx.contentResolver, "enabled_input_methods")?.split(':')?.forEach { s += it.substringBefore('/') }
+                } catch (_: Throwable) { }
+                // Android document/photo pickers are temporary system UI launched by the
+                // app being used. Do not treat them as a different app and send the user Home.
+                s += setOf(
+                    "com.android.documentsui", "com.google.android.documentsui",
+                    "com.android.providers.media", "com.google.android.providers.media.module",
+                    "com.google.android.permissioncontroller", "com.android.permissioncontroller"
+                )
+                val pickerIntents = listOf(
+                    Intent(Intent.ACTION_OPEN_DOCUMENT),
+                    Intent(Intent.ACTION_GET_CONTENT),
+                    Intent(Intent.ACTION_PICK),
+                    Intent(Intent.ACTION_CREATE_DOCUMENT)
+                )
+                pickerIntents.forEach { intent ->
+                    try {
+                        @Suppress("DEPRECATION")
+                        ctx.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+                            .forEach { s += it.activityInfo.packageName }
+                    } catch (_: Throwable) { }
+                }
+                exempt = s; exemptAt = now'''
+          if old not in s:
+              raise SystemExit("Could not locate exemptSet() insertion point; no source changed")
+          p.write_text(s.replace(old, new, 1))
+          print("Android document and photo picker packages are now exempt from app-switch blocking.")
+          PY
+
       - name: Build Android APK
         shell: bash
         run: |
