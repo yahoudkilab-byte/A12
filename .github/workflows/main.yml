@@ -2443,6 +2443,58 @@ jobs:
           else echo "Enforcer.kt missing"; fi
           echo "===== END APP LAUNCH DIAGNOSTICS ====="
 
+      - name: Give Kids mode one free monster pause per day
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          python3 - "$DIR" <<'PY'
+          import pathlib, sys
+          root = pathlib.Path(sys.argv[1]) / "app/src/main/java/com/agon/app"
+          models = root / "data/Models.kt"
+          coin = root / "data/CoinBank.kt"
+
+          m = models.read_text()
+          field = "    val kidsMonsterPauseDay: Long = -1L,"
+          if field not in m:
+              anchor = "    val monsterCoinsSpent: Int = 0,"
+              if anchor not in m:
+                  raise SystemExit("Could not locate monster state field in Models.kt")
+              m = m.replace(anchor, anchor + "\\n" + field, 1)
+              models.write_text(m)
+
+          c = coin.read_text()
+          old = 'val next = base.copy(activeMode = mode, modeExpiresAt = now + durationMinutes * 60_000L, modeDurationMinutes = durationMinutes)'
+          new = '''val next = base.copy(activeMode = mode, modeExpiresAt = now + durationMinutes * 60_000L, modeDurationMinutes = durationMinutes)
+                          val dayStart = java.util.Calendar.getInstance().apply {
+                              set(java.util.Calendar.HOUR_OF_DAY, 0)
+                              set(java.util.Calendar.MINUTE, 0)
+                              set(java.util.Calendar.SECOND, 0)
+                              set(java.util.Calendar.MILLISECOND, 0)
+                          }.timeInMillis
+                          val dayKey = dayStart / 86_400_000L
+                          val withKidsPause = if (mode == "KIDS" && next.kidsMonsterPauseDay != dayKey) {
+                              next.copy(
+                                  kidsMonsterPauseDay = dayKey,
+                                  monsterPaidUntil = maxOf(next.monsterPaidUntil, now + 60L * 60_000L),
+                                  monsterActiveMs = 0L,
+                                  monsterLastActiveAt = 0L,
+                                  monsterRestSince = 0L,
+                                  monsterChargedMinutes = 0,
+                                  monsterCoinsSpent = 0,
+                                  monsterContinue = false,
+                              )
+                          } else next'''
+          if old in c:
+              c = c.replace(old, new, 1)
+              c = c.replace('if (switchingEarly) next.log(-100, "Mode switch penalty", "Changed mode before expiry · 100 Coins") else next',
+                            'if (switchingEarly) withKidsPause.log(-100, "Mode switch penalty", "Changed mode before expiry · 100 Coins") else withKidsPause', 1)
+          elif "val withKidsPause = if (mode == \"KIDS\"" not in c:
+              raise SystemExit("Could not locate the active mode transaction to add the Kids daily pause")
+          coin.write_text(c)
+          print("Kids mode now grants one 60-minute Coin Monster pause per local calendar day.")
+          PY
+
       - name: Build Android APK
         shell: bash
         run: |
