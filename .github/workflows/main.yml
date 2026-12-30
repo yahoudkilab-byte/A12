@@ -2728,32 +2728,36 @@ jobs:
           set -euo pipefail
           DIR="${{ steps.project.outputs.dir }}"
           FILE="$DIR/app/src/main/java/com/agon/app/enforcement/Enforcer.kt"
+          test -f "$FILE"
           python3 - "$FILE" <<'PY'
           import pathlib, sys
           p = pathlib.Path(sys.argv[1])
           s = p.read_text()
           anchor = "        exempt = s; exemptAt = now"
-          addition = """        // Keep Android's system document/photo chooser attached to the app that opened it.
-                s += setOf(
-                    "com.android.documentsui",
-                    "com.google.android.documentsui",
-                    "com.android.providers.media",
-                    "com.google.android.providers.media.module"
-                )
-                val pickerIntents = listOf(
-                    Intent(Intent.ACTION_OPEN_DOCUMENT),
-                    Intent(Intent.ACTION_GET_CONTENT),
-                    Intent(Intent.ACTION_PICK),
-                    Intent(Intent.ACTION_CREATE_DOCUMENT)
-                )
-                pickerIntents.forEach { intent ->
-                    try {
-                        @Suppress("DEPRECATION")
-                        ctx.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
-                            .forEach { s += it.activityInfo.packageName }
-                    } catch (_: Throwable) { }
-                }
-        exempt = s; exemptAt = now"""
+          lines = [
+              "        // Keep Android's system document/photo chooser attached to the app that opened it.",
+              "        s += setOf(",
+              '            "com.android.documentsui",',
+              '            "com.google.android.documentsui",',
+              '            "com.android.providers.media",',
+              '            "com.google.android.providers.media.module"',
+              "        )",
+              "        val pickerIntents = listOf(",
+              "            android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT),",
+              "            android.content.Intent(android.content.Intent.ACTION_GET_CONTENT),",
+              "            android.content.Intent(android.content.Intent.ACTION_PICK),",
+              "            android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)",
+              "        )",
+              "        pickerIntents.forEach { intent ->",
+              "            try {",
+              "                @Suppress(\"DEPRECATION\")",
+              "                ctx.packageManager.queryIntentActivities(intent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)",
+              "                    .forEach { s += it.activityInfo.packageName }",
+              "            } catch (_: Throwable) { }",
+              "        }",
+              "        exempt = s; exemptAt = now"
+          ]
+          addition = "\\n".join(lines)
           if s.count(anchor) != 1:
               raise SystemExit("Expected exactly one exemptSet cache assignment; found %d" % s.count(anchor))
           p.write_text(s.replace(anchor, addition, 1))
