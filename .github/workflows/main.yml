@@ -3204,7 +3204,7 @@ jobs:
           m = re.search(r'(?m)^(\s*})\s*\n\s*(?=if \(unlockDialog)', s)
           if not m:
               raise SystemExit("Could not identify the drawer layout closing brace before unlock dialog")
-          s = s[:m.start()] + block + "\\n" + s[m.start():]
+          s = s[:m.start()] + block + "\n" + s[m.start():]
           p.write_text(s)
           print("Moved the unique application search field to the bottom of the drawer layout.")
           PY
