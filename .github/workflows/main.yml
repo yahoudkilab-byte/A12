@@ -2311,17 +2311,14 @@ jobs:
               g = g.replace("monsterOverlay.update()", "monsterOverlay.update()\n                          floatingMonsterTimer.update()", 1)
           service.write_text(g)
           h = home.read_text()
-          fn = "private fun CoinMonsterCard(state: AppState, now: Long) {"
-          if fn not in h: raise SystemExit("CoinMonsterCard function missing")
           if "monster_floating_timer" not in h:
-              h = h.replace(fn, fn + '''
-              val context = androidx.compose.ui.platform.LocalContext.current
-              val timerPrefs = remember { context.getSharedPreferences("monster_floating_timer", android.content.Context.MODE_PRIVATE) }
-              var floatingTimerEnabled by remember { mutableStateOf(timerPrefs.getBoolean("enabled", false)) }
-          ''', 1)
               lines = h.splitlines(keepends=True)
               idx = next((i for i,line in enumerate(lines) if 'Text("Consumed:' in line), -1)
               if idx < 0: raise SystemExit("Monster consumed label missing")
+              indent = lines[idx][:len(lines[idx]) - len(lines[idx].lstrip())]
+              declarations = indent + 'val context = androidx.compose.ui.platform.LocalContext.current\n' + indent + 'val timerPrefs = remember { context.getSharedPreferences("monster_floating_timer", android.content.Context.MODE_PRIVATE) }\n' + indent + 'var floatingTimerEnabled by remember { mutableStateOf(timerPrefs.getBoolean("enabled", false)) }\n'
+              lines.insert(idx, declarations)
+              idx += 1
               button = '''
                           androidx.compose.material3.TextButton(
                               onClick = {
