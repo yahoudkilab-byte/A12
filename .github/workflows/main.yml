@@ -2870,6 +2870,134 @@ jobs:
           grep -RIn -C 8 -E 'class .*Overlay|WindowManager|TYPE_APPLICATION_OVERLAY|overlay.*show|fun show\(' "$ROOT" --include='*.kt' | head -n 500 || true
           echo "===== END MONSTER DIAGNOSTICS ====="
 
+      - name: Add translucent Coin Monster activation countdown above all apps
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="${{ steps.project.outputs.dir }}"
+          ROOT="$DIR/app/src/main/java/com/agon/app/enforcement"
+          SERVICE="$ROOT/GuardService.kt"
+          test -f "$SERVICE"
+          cat > "$ROOT/MonsterCountdownOverlay.kt" <<'KOTLIN'
+          package com.agon.app.enforcement
+
+          import android.content.Context
+          import android.graphics.Color
+          import android.graphics.PixelFormat
+          import android.graphics.drawable.GradientDrawable
+          import android.view.Gravity
+          import android.view.WindowManager
+          import android.widget.TextView
+          import com.agon.app.data.CoinBank
+          import kotlin.math.max
+
+          /** Small translucent gold countdown showing time until Coin Monster activates. */
+          class MonsterCountdownOverlay(private val context: Context) {
+              private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+              private var label: TextView? = null
+              private var params: WindowManager.LayoutParams? = null
+
+              fun update() {
+                  val state = CoinBank.state.value
+                  val now = System.currentTimeMillis()
+                  val paidRemaining = (state.monsterPaidUntil - now).coerceAtLeast(0L)
+                  val restRemaining = (state.monsterRestUntil - now).coerceAtLeast(0L)
+                  val active = state.monsterActiveMs +
+                      if (state.monsterLastActiveAt > 0L) (now - state.monsterLastActiveAt).coerceAtLeast(0L) else 0L
+                  val grace = 30L * 60_000L
+                  val remaining = when {
+                      paidRemaining > 0L -> paidRemaining
+                      restRemaining > 0L -> restRemaining
+                      else -> (grace - active).coerceAtLeast(0L)
+                  }
+                  val shouldShow = state.monsterLastActiveAt > 0L || paidRemaining > 0L || restRemaining > 0L
+                  if (!shouldShow) { hide(); return }
+                  val minutes = remaining / 60_000L
+                  val seconds = (remaining / 1000L) % 60L
+                  val hours = minutes / 60L
+                  val time = if (hours > 0L) "%02d:%02d:%02d".format(hours, minutes % 60L, seconds)
+                      else "%02d:%02d".format(minutes, seconds)
+                  val text = if (remaining == 0L) "🦈 الوحش جاهز" else "🦈 $time"
+                  val view = label ?: create()
+                  view.text = text
+              }
+
+              private fun create(): TextView {
+                  val d = context.resources.displayMetrics.density
+                  val view = TextView(context).apply {
+                      textSize = 14f
+                      setTextColor(Color.rgb(42, 31, 12))
+                      setTypeface(typeface, android.graphics.Typeface.BOLD)
+                      gravity = Gravity.CENTER
+                      setPadding((14 * d).toInt(), (8 * d).toInt(), (14 * d).toInt(), (8 * d).toInt())
+                      background = GradientDrawable().apply {
+                          shape = GradientDrawable.RECTANGLE
+                          cornerRadius = 40 * d
+                          setColor(0xD9F4C64E.toInt())
+                          setStroke((1 * d).toInt(), 0x88FFF0B0.toInt())
+                      }
+                      alpha = 0.92f
+                      elevation = 8 * d
+                  }
+                  val type = when {
+                      Enforcer.a11y != null -> WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+                      Perms.canOverlay(context) && android.os.Build.VERSION.SDK_INT >= 26 -> WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                      Perms.canOverlay(context) -> @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+                      else -> return view.also { label = null }
+                  }
+                  val p = WindowManager.LayoutParams(
+                      WindowManager.LayoutParams.WRAP_CONTENT,
+                      WindowManager.LayoutParams.WRAP_CONTENT,
+                      type,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                          WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                          WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                      PixelFormat.TRANSLUCENT,
+                  ).apply {
+                      gravity = Gravity.TOP or Gravity.END
+                      x = (18 * d).toInt()
+                      y = (112 * d).toInt()
+                  }
+                  try {
+                      windowManager.addView(view, p)
+                      label = view
+                      params = p
+                  } catch (_: Throwable) {
+                      label = null
+                  }
+                  return view
+              }
+
+              fun hide() {
+                  val old = label ?: return
+                  try { windowManager.removeView(old) } catch (_: Throwable) { }
+                  label = null
+                  params = null
+              }
+          }
+          KOTLIN
+          python3 - "$SERVICE" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          field = "    private val monsterCountdownOverlay by lazy { MonsterCountdownOverlay(this) }"
+          if field not in s:
+              anchor = "    private val monsterOverlay by lazy { MonsterDecisionOverlay(this) }"
+              if anchor not in s:
+                  raise SystemExit("GuardService monster overlay field not found")
+              s = s.replace(anchor, anchor + "\n" + field, 1)
+          call = "                monsterCountdownOverlay.update()"
+          if call not in s:
+              anchor = "                monsterOverlay.update()"
+              if anchor not in s:
+                  raise SystemExit("GuardService monster update call not found")
+              s = s.replace(anchor, anchor + "\n" + call, 1)
+          p.write_text(s)
+          print("Coin Monster translucent countdown is updated every second by GuardService.")
+          PY
+          grep -n -A 4 -B 3 'monsterCountdownOverlay' "$SERVICE"
+          test -s "$ROOT/MonsterCountdownOverlay.kt"
+
       - name: Build Android APK
         shell: bash
         run: |
