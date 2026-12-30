@@ -3178,10 +3178,11 @@ jobs:
           s = s.replace(old, new, 1)
           # The wheel is the final child of the root Column. A weighted spacer
           # before it reserves the remaining vertical space and pushes it down.
-          wheel = "FolderWheel("
-          if s.count(wheel) != 1:
-              raise SystemExit(f"Expected one FolderWheel invocation after relocation, found {s.count(wheel)}")
-          pos = s.index(wheel)
+          # Match the invocation line only; the function declaration is also named FolderWheel.
+          starts = [m.start() for m in re.finditer(r'(?m)^\s{12}FolderWheel\(', s)]
+          if len(starts) != 1:
+              raise SystemExit(f"Expected one indented FolderWheel invocation after relocation, found {len(starts)}")
+          pos = starts[0]
           line_start = s.rfind("\n", 0, pos) + 1
           indent = s[line_start:pos]
           if "Spacer(Modifier.weight(1f))" not in s[:pos]:
@@ -3189,7 +3190,8 @@ jobs:
           p.write_text(s)
           print("Folder wheel placed at the bottom using a weighted spacer in the root Column.")
           PY
-          grep -n -A 4 -B 2 'align(Alignment.BottomCenter)' "$FILE"
+          grep -n -A 4 -B 2 'Spacer(Modifier.weight(1f))' "$FILE"
+          grep -n -A 3 -B 2 '^ *FolderWheel(' "$FILE"
 
       - name: Build Android APK
         shell: bash
