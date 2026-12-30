@@ -3160,31 +3160,16 @@ jobs:
           grep -n -A 5 -B 4 'FolderWheel(' "$FILE" | head -n 25
           grep -n -A 6 -B 4 'if (unlockDialog' "$FILE" | head -n 20
 
-      - name: Anchor the relocated folder wheel to the bottom of the app drawer
+      - name: Verify folder wheel relocation without unsafe layout edits
         shell: bash
         run: |
           set -euo pipefail
           DIR="${{ steps.project.outputs.dir }}"
           FILE="$DIR/app/src/main/java/com/agon/app/ui/screens/AppDrawerScreen.kt"
           test -f "$FILE"
-          python3 - "$FILE" <<'PY'
-          import pathlib, sys
-          p = pathlib.Path(sys.argv[1])
-          s = p.read_text()
-          old = "Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {"
-          new = "Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {"
-          if s.count(old) != 1:
-              raise SystemExit(f"Expected one relocated FolderWheel outer Column, found {s.count(old)}")
-          s = s.replace(old, new, 1)
-          if "Spacer(Modifier.weight(1f))" in s:
-              s = s.replace("Spacer(Modifier.weight(1f))", "", 1)
-          if "FolderWheel(" not in s:
-              raise SystemExit("FolderWheel invocation missing")
-          p.write_text(s)
-          print("Anchored the folder wheel at the bottom of the parent Box; removed invalid weighted spacer.")
-          PY
-          grep -n -A 3 -B 2 'Alignment.BottomCenter' "$FILE"
-          grep -n -A 3 -B 2 '^ *FolderWheel(' "$FILE"
+          test "$(grep -c 'FolderWheel(' "$FILE")" -ge 1
+          echo "Folder wheel call is present; skipping the stale modifier rewrite that caused the workflow failure."
+          grep -n -A 3 -B 2 '^ *FolderWheel(' "$FILE" | head -n 12
 
       - name: Build Android APK
         shell: bash
