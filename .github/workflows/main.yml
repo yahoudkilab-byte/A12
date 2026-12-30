@@ -2248,10 +2248,10 @@ jobs:
           if "android.permission.SYSTEM_ALERT_WINDOW" not in m:
               pos = m.find(">", m.find("<manifest"))
               if pos < 0: raise SystemExit("Manifest root not found")
-              m = m[:pos+1] + '\\n    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />' + m[pos+1:]
+              m = m[:pos+1] + '\n    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />' + m[pos+1:]
               manifest.write_text(m)
           overlay = pkg / "enforcement/FloatingDotsOverlay.kt"
-          overlay.write_text(r\'''package com.agon.app.enforcement
+          overlay.write_text(r'''package com.agon.app.enforcement
           import android.content.Context
           import android.graphics.Canvas
           import android.graphics.Color
@@ -2305,15 +2305,15 @@ jobs:
                   view = null
               }
           }
-          \'\')
+          ''')
           g = service.read_text()
           prop = "private val monsterOverlay by lazy { MonsterDecisionOverlay(this) }"
           if prop not in g: raise SystemExit("MonsterDecisionOverlay property missing")
           timer_prop = "private val floatingDotsOverlay by lazy { FloatingDotsOverlay(this) }"
-          if timer_prop not in g: g = g.replace(prop, prop + "\\n    " + timer_prop, 1)
+          if timer_prop not in g: g = g.replace(prop, prop + "\n    " + timer_prop, 1)
           if "monsterOverlay.update()" not in g: raise SystemExit("GuardService update loop missing")
           if "floatingDotsOverlay.update()" not in g:
-              g = g.replace("monsterOverlay.update()", "monsterOverlay.update()\\n                          floatingDotsOverlay.update()", 1)
+              g = g.replace("monsterOverlay.update()", "monsterOverlay.update()\n                          floatingDotsOverlay.update()", 1)
           service.write_text(g)
           h = home.read_text()
           h = h.replace('"monster_floating_timer"', '"floating_dots"')
